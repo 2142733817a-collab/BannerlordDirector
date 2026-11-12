@@ -1,0 +1,2 @@
+# Preserve existing Windows PowerShell BOMs and project file bytes on checkout.
+* -text

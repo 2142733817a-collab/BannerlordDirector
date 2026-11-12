@@ -1,0 +1,614 @@
+<?xml version='1.0' encoding='utf-8'?>
+<Prefab>
+  <Window>
+    <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" DoNotAcceptEvents="true">
+      <Children>
+        <Widget Id="DirectorSidebar" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginLeft="14" MarginTop="12" MarginBottom="12" HorizontalAlignment="Left" Sprite="StdAssets\Popup\canvas" MaxWidth="620" MarginRight="14" ClipContents="true">
+          <Children>
+            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="40" Brush="Popup.Title.Text" Text="@Title" MarginTop="28" MarginLeft="40" MarginRight="40" Brush.FontSize="26" ClipContents="true" />
+            <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginLeft="40" MarginRight="40" MarginTop="100" MarginBottom="172" Id="DirectorBody">
+              <Children>
+                <ScrollablePanel Id="DirectorBodyScroll" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" InnerPanel="ClipRect\InnerPanel" ClipRect="ClipRect" VerticalScrollbar="..\DirectorBodyScrollbar" AutoHideScrollBars="true" MarginRight="24">
+                  <Children>
+                    <Widget Id="ClipRect" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" ClipContents="true">
+                      <Children>
+                        <ListPanel Id="InnerPanel" WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" StackLayout.LayoutMethod="VerticalTopToBottom">
+                          <Children>
+                            <RichTextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" Brush="Popup.Description.Text" Brush.FontSize="18" Text="@Status" MarginBottom="10" ClipContents="true" CanBreakWords="true" MinHeight="30" MaxHeight="220" />
+                            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" Brush="Popup.Description.Text" Brush.FontSize="20" Text="场景配置与多镜头工作室" ClipContents="true" CanBreakWords="true" MinHeight="30" MaxHeight="112" MarginBottom="10" MarginTop="12" />
+                            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" Brush="Popup.Description.Text" Brush.FontSize="18" Text="@ScenarioSummary" ClipContents="true" CanBreakWords="true" MinHeight="30" MaxHeight="180" MarginBottom="10" />
+                            <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" StackLayout.LayoutMethod="VerticalTopToBottom" DataSource="{SceneFields}">
+                              <ItemTemplate>
+                                <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" StackLayout.LayoutMethod="VerticalTopToBottom">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" Brush="Popup.Description.Text" Brush.FontSize="18" Text="@Label" ClipContents="true" CanBreakWords="true" MinHeight="30" MaxHeight="112" MarginBottom="10" />
+                                    <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="60" Sprite="General\CharacterCreation\name_input_area" ClipContents="true" DoNotAcceptEvents="true" MarginBottom="8">
+                                      <Children>
+                                        <EditableTextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Review.NameInput.Text" MaxLength="240" Brush.FontSize="20" Brush.TextHorizontalAlignment="Left" Brush.TextVerticalAlignment="Center" VerticalAlignment="Center" ClipContents="true" MarginLeft="12" MarginRight="12" MarginTop="10" MarginBottom="10" RealText="@Value" />
+                                      </Children>
+                                    </Widget>
+                                  </Children>
+                                </ListPanel>
+                              </ItemTemplate>
+                            </ListPanel>
+                            <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" StackLayout.LayoutMethod="VerticalTopToBottom" DataSource="{StudioControls}">
+                              <ItemTemplate>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="8" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteSelect" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <ScrollingTextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="@Name" ClipContents="true" MarginLeft="16" MarginRight="16" MarginTop="4" MarginBottom="4" IsAutoScrolling="false" ScrollOnHoverWidget=".." DefaultTextHorizontalAlignment="Left" Brush.TextHorizontalAlignment="Left" />
+                                  </Children>
+                                </ButtonWidget>
+                              </ItemTemplate>
+                            </ListPanel>
+                            <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="60" StackLayout.LayoutMethod="HorizontalLeftToRight">
+                              <Children>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="8" MarginBottom="8" Brush="Popup.Done.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteApplyEnvironment" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="应用时间／季节" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                  </Children>
+                                </ButtonWidget>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="0" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteReloadScenario" IsVisible="@IsStandaloneScenario" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="重载场景（清除编排）" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                  </Children>
+                                </ButtonWidget>
+                              </Children>
+                            </ListPanel>
+                            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" Brush="Popup.Description.Text" Brush.FontSize="20" Text="双方部队与自由布阵" IsVisible="@IsBattleScene" ClipContents="true" CanBreakWords="true" MinHeight="30" MaxHeight="112" MarginBottom="10" MarginTop="12" />
+                            <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" StackLayout.LayoutMethod="VerticalTopToBottom" DataSource="{BattleFields}" IsVisible="@IsBattleScene">
+                              <ItemTemplate>
+                                <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" StackLayout.LayoutMethod="VerticalTopToBottom">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" Brush="Popup.Description.Text" Brush.FontSize="18" Text="@Label" ClipContents="true" CanBreakWords="true" MinHeight="30" MaxHeight="112" MarginBottom="10" />
+                                    <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="60" Sprite="General\CharacterCreation\name_input_area" ClipContents="true" DoNotAcceptEvents="true" MarginBottom="8">
+                                      <Children>
+                                        <EditableTextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Review.NameInput.Text" MaxLength="240" Brush.FontSize="20" Brush.TextHorizontalAlignment="Left" Brush.TextVerticalAlignment="Center" VerticalAlignment="Center" ClipContents="true" MarginLeft="12" MarginRight="12" MarginTop="10" MarginBottom="10" RealText="@Value" />
+                                      </Children>
+                                    </Widget>
+                                  </Children>
+                                </ListPanel>
+                              </ItemTemplate>
+                            </ListPanel>
+                            <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="60" StackLayout.LayoutMethod="HorizontalLeftToRight" IsVisible="@IsBattleScene">
+                              <Children>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="8" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteAddAttacker" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="添加进攻方兵种" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                  </Children>
+                                </ButtonWidget>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="0" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteAddDefender" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="添加防守方兵种" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                  </Children>
+                                </ButtonWidget>
+                              </Children>
+                            </ListPanel>
+                            <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="60" StackLayout.LayoutMethod="HorizontalLeftToRight" IsVisible="@IsBattleScene">
+                              <Children>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="8" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteDeployAttacker" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="点地面布置进攻方" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                  </Children>
+                                </ButtonWidget>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="0" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteDeployDefender" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="点地面布置防守方" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                  </Children>
+                                </ButtonWidget>
+                              </Children>
+                            </ListPanel>
+                            <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="60" StackLayout.LayoutMethod="HorizontalLeftToRight" IsVisible="@IsBattleScene">
+                              <Children>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="8" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteConfigureBattle" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="按坐标生成双方" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                  </Children>
+                                </ButtonWidget>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="0" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteClearRosters" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="清空配置名单" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                  </Children>
+                                </ButtonWidget>
+                              </Children>
+                            </ListPanel>
+                            <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="60" StackLayout.LayoutMethod="HorizontalLeftToRight" IsVisible="@IsBattleScene">
+                              <Children>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="8" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteStartBattle" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="开始战斗" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                  </Children>
+                                </ButtonWidget>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="8" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteStopBattle" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="停止战斗" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                  </Children>
+                                </ButtonWidget>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="0" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteClearBattle" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="清除双方" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                  </Children>
+                                </ButtonWidget>
+                              </Children>
+                            </ListPanel>
+                            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" Brush="Popup.Description.Text" Brush.FontSize="20" Text="录像镜头 · 各镜头独立 MP4" ClipContents="true" CanBreakWords="true" MinHeight="30" MaxHeight="112" MarginBottom="10" MarginTop="12" />
+                            <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" StackLayout.LayoutMethod="VerticalTopToBottom" DataSource="{StudioCameras}">
+                              <ItemTemplate>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="8" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteSelect" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <ScrollingTextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="@Name" ClipContents="true" MarginLeft="16" MarginRight="16" MarginTop="4" MarginBottom="4" IsAutoScrolling="false" ScrollOnHoverWidget=".." DefaultTextHorizontalAlignment="Left" Brush.TextHorizontalAlignment="Left" />
+                                  </Children>
+                                </ButtonWidget>
+                              </ItemTemplate>
+                            </ListPanel>
+                            <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" StackLayout.LayoutMethod="VerticalTopToBottom" DataSource="{CameraFields}">
+                              <ItemTemplate>
+                                <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" StackLayout.LayoutMethod="VerticalTopToBottom">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" Brush="Popup.Description.Text" Brush.FontSize="18" Text="@Label" ClipContents="true" CanBreakWords="true" MinHeight="30" MaxHeight="112" MarginBottom="10" />
+                                    <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="60" Sprite="General\CharacterCreation\name_input_area" ClipContents="true" DoNotAcceptEvents="true" MarginBottom="8">
+                                      <Children>
+                                        <EditableTextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Review.NameInput.Text" MaxLength="240" Brush.FontSize="20" Brush.TextHorizontalAlignment="Left" Brush.TextVerticalAlignment="Center" VerticalAlignment="Center" ClipContents="true" MarginLeft="12" MarginRight="12" MarginTop="10" MarginBottom="10" RealText="@Value" />
+                                      </Children>
+                                    </Widget>
+                                  </Children>
+                                </ListPanel>
+                              </ItemTemplate>
+                            </ListPanel>
+                            <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="60" StackLayout.LayoutMethod="HorizontalLeftToRight">
+                              <Children>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="8" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteAddCamera" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="按当前视角添加镜头" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                  </Children>
+                                </ButtonWidget>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="0" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteUpdateCamera" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="更新选中镜头" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                  </Children>
+                                </ButtonWidget>
+                              </Children>
+                            </ListPanel>
+                            <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="60" StackLayout.LayoutMethod="HorizontalLeftToRight">
+                              <Children>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="8" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecutePreviewCamera" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="对齐到所选镜头" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                  </Children>
+                                </ButtonWidget>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="0" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteRemoveCamera" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="删除选中镜头" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                  </Children>
+                                </ButtonWidget>
+                              </Children>
+                            </ListPanel>
+                            <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="60" StackLayout.LayoutMethod="HorizontalLeftToRight">
+                              <Children>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="8" MarginBottom="8" Brush="Popup.Done.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteArmAll" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="启动全部镜头与触发" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                  </Children>
+                                </ButtonWidget>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="0" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteStopAll" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="停止全部并编码" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                  </Children>
+                                </ButtonWidget>
+                              </Children>
+                            </ListPanel>
+                            <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="60" StackLayout.LayoutMethod="HorizontalLeftToRight">
+                              <Children>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="8" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteRecordManual" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="启动所选手动镜头" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                  </Children>
+                                </ButtonWidget>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="0" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteArmRoute" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="加入人物触发路线" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                  </Children>
+                                </ButtonWidget>
+                              </Children>
+                            </ListPanel>
+                            <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="60" StackLayout.LayoutMethod="HorizontalLeftToRight">
+                              <Children>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="0" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteChangeOutput" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="更改视频目录" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                  </Children>
+                                </ButtonWidget>
+                              </Children>
+                            </ListPanel>
+                            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" Brush="Popup.Description.Text" Brush.FontSize="18" Text="@StudioStatus" ClipContents="true" CanBreakWords="true" MinHeight="30" MaxHeight="220" MarginBottom="10" />
+                            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" Brush="Popup.Description.Text" Brush.FontSize="20" Text="人物、装备与路线配置" ClipContents="true" CanBreakWords="true" MinHeight="30" MaxHeight="112" MarginBottom="10" MarginTop="12" />
+                            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" Brush="Popup.Description.Text" Brush.FontSize="20" Text="人物与资源" ClipContents="true" CanBreakWords="true" MinHeight="30" MaxHeight="112" MarginBottom="10" MarginTop="12" />
+                            <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" StackLayout.LayoutMethod="VerticalTopToBottom" DataSource="{Controls}">
+                              <ItemTemplate>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteSelect" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <ScrollingTextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="@Name" ClipContents="true" MarginLeft="16" MarginRight="16" MarginTop="4" MarginBottom="4" IsAutoScrolling="false" ScrollOnHoverWidget=".." DefaultTextHorizontalAlignment="Left" Brush.TextHorizontalAlignment="Left" />
+                                  </Children>
+                                </ButtonWidget>
+                              </ItemTemplate>
+                            </ListPanel>
+                            <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="60" StackLayout.LayoutMethod="HorizontalLeftToRight">
+                              <Children>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="8" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteSpawn" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="创建后点击地面放置" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                  </Children>
+                                </ButtonWidget>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="0" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteRemoveActor" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="删除当前人物" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                  </Children>
+                                </ButtonWidget>
+                              </Children>
+                            </ListPanel>
+                            <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="60" StackLayout.LayoutMethod="HorizontalLeftToRight">
+                              <Children>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="8" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecutePlayAction" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="播放动作" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                  </Children>
+                                </ButtonWidget>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="0" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteStopAction" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="停止动作" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                  </Children>
+                                </ButtonWidget>
+                              </Children>
+                            </ListPanel>
+                            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" Brush="Popup.Description.Text" Brush.FontSize="20" Text="路线与定时动作" ClipContents="true" CanBreakWords="true" MinHeight="30" MaxHeight="112" MarginBottom="10" MarginTop="12" />
+                            <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="60" StackLayout.LayoutMethod="HorizontalLeftToRight">
+                              <Children>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="8" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteDrawRoute" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="在地面点画路线" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                  </Children>
+                                </ButtonWidget>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="0" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteStopRoute" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="停止路线" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                  </Children>
+                                </ButtonWidget>
+                              </Children>
+                            </ListPanel>
+                            <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="60" StackLayout.LayoutMethod="HorizontalLeftToRight">
+                              <Children>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="8" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteAddWalkingStep" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="添加行走片段" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                  </Children>
+                                </ButtonWidget>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="0" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteAddStationaryStep" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="添加原地动作" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                  </Children>
+                                </ButtonWidget>
+                              </Children>
+                            </ListPanel>
+                            <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="180" MarginBottom="8">
+                              <Children>
+                                <ScrollablePanel Id="StepsScroll" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" InnerPanel="ClipRect\InnerPanel" ClipRect="ClipRect" VerticalScrollbar="..\StepsScrollbar" AutoHideScrollBars="true" MarginRight="24">
+                                  <Children>
+                                    <Widget Id="ClipRect" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" ClipContents="true">
+                                      <Children>
+                                        <ListPanel Id="InnerPanel" WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" StackLayout.LayoutMethod="VerticalTopToBottom">
+                                          <Children>
+                                            <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" StackLayout.LayoutMethod="VerticalTopToBottom" DataSource="{Steps}">
+                                              <ItemTemplate>
+                                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteSelect" ClipContents="true" UpdateChildrenStates="true">
+                                                  <Children>
+                                                    <ScrollingTextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="@Name" ClipContents="true" MarginLeft="16" MarginRight="16" MarginTop="4" MarginBottom="4" IsAutoScrolling="false" ScrollOnHoverWidget=".." DefaultTextHorizontalAlignment="Left" Brush.TextHorizontalAlignment="Left" />
+                                                  </Children>
+                                                </ButtonWidget>
+                                              </ItemTemplate>
+                                            </ListPanel>
+                                          </Children>
+                                        </ListPanel>
+                                      </Children>
+                                    </Widget>
+                                  </Children>
+                                </ScrollablePanel>
+                                <ScrollbarWidget Id="StepsScrollbar" WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="18" HorizontalAlignment="Right" AlignmentAxis="Vertical" MinValue="0" MaxValue="100" Sprite="scrollbar_9" Handle="ScrollbarHandle">
+                                  <Children>
+                                    <Widget Id="ScrollbarHandle" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="18" SuggestedHeight="30" MinHeight="20" Sprite="scroll_button_9" />
+                                  </Children>
+                                </ScrollbarWidget>
+                              </Children>
+                            </Widget>
+                            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" Brush="Popup.Description.Text" Brush.FontSize="18" Text="@StepSettings" ClipContents="true" CanBreakWords="true" MinHeight="30" MaxHeight="112" MarginBottom="10" />
+                            <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="60" StackLayout.LayoutMethod="HorizontalLeftToRight">
+                              <Children>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="8" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteDurationLess" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="时长 − 0.5 秒" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                  </Children>
+                                </ButtonWidget>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="0" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteDurationMore" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="时长 + 0.5 秒" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                  </Children>
+                                </ButtonWidget>
+                              </Children>
+                            </ListPanel>
+                            <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="60" StackLayout.LayoutMethod="HorizontalLeftToRight">
+                              <Children>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="8" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecutePercentLess" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="终点 − 5%" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                  </Children>
+                                </ButtonWidget>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="0" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecutePercentMore" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="终点 + 5%" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                  </Children>
+                                </ButtonWidget>
+                              </Children>
+                            </ListPanel>
+                            <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="60" StackLayout.LayoutMethod="HorizontalLeftToRight">
+                              <Children>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="8" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteAssignStepAction" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="绑定当前动作" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                  </Children>
+                                </ButtonWidget>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="0" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteToggleStepLoop" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="切换动作循环" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                  </Children>
+                                </ButtonWidget>
+                              </Children>
+                            </ListPanel>
+                            <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="60" StackLayout.LayoutMethod="HorizontalLeftToRight">
+                              <Children>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="8" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteStepUp" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="片段上移" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                  </Children>
+                                </ButtonWidget>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="8" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteStepDown" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="片段下移" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                  </Children>
+                                </ButtonWidget>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="0" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteDeleteStep" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="删除片段" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                  </Children>
+                                </ButtonWidget>
+                              </Children>
+                            </ListPanel>
+                            <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="60" StackLayout.LayoutMethod="HorizontalLeftToRight">
+                              <Children>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="8" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecutePlayRoute" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="播放人物路线" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                  </Children>
+                                </ButtonWidget>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="0" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteApplyCamera" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="应用镜头模式／路线" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                  </Children>
+                                </ButtonWidget>
+                              </Children>
+                            </ListPanel>
+                            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" Brush="Popup.Description.Text" Brush.FontSize="20" Text="音频与播放" ClipContents="true" CanBreakWords="true" MinHeight="30" MaxHeight="112" MarginBottom="10" MarginTop="12" />
+                            <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="60" StackLayout.LayoutMethod="HorizontalLeftToRight">
+                              <Children>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="8" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecutePlaySound" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="播放所选音频" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                  </Children>
+                                </ButtonWidget>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="0" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteStopSound" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="停止音频" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                  </Children>
+                                </ButtonWidget>
+                              </Children>
+                            </ListPanel>
+                            <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="60" StackLayout.LayoutMethod="HorizontalLeftToRight">
+                              <Children>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="8" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecutePause" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="暂停导演播放" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                  </Children>
+                                </ButtonWidget>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="0" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteResume" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="继续导演播放" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                  </Children>
+                                </ButtonWidget>
+                              </Children>
+                            </ListPanel>
+                            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" Brush="Popup.Description.Text" Brush.FontSize="20" Text="配置名称（保存到导演配置目录）" ClipContents="true" CanBreakWords="true" MinHeight="30" MaxHeight="112" MarginBottom="10" MarginTop="12" />
+                            <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="60" Sprite="General\CharacterCreation\name_input_area" ClipContents="true" DoNotAcceptEvents="true" MarginBottom="8">
+                              <Children>
+                                <EditableTextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Review.NameInput.Text" MaxLength="64" Brush.FontSize="20" Brush.TextHorizontalAlignment="Left" Brush.TextVerticalAlignment="Center" VerticalAlignment="Center" ClipContents="true" MarginLeft="12" MarginRight="12" MarginTop="10" MarginBottom="10" RealText="@PlanName" />
+                              </Children>
+                            </Widget>
+                            <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="60" StackLayout.LayoutMethod="HorizontalLeftToRight">
+                              <Children>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="8" MarginBottom="8" Brush="Popup.Done.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteSave" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="保存配置" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                  </Children>
+                                </ButtonWidget>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="0" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteLoad" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="载入配置" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                  </Children>
+                                </ButtonWidget>
+                              </Children>
+                            </ListPanel>
+                            <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="60" StackLayout.LayoutMethod="HorizontalLeftToRight">
+                              <Children>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="0" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteReset" ClipContents="true" UpdateChildrenStates="true">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="重置本会话人物" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                  </Children>
+                                </ButtonWidget>
+                              </Children>
+                            </ListPanel>
+                          </Children>
+                        </ListPanel>
+                      </Children>
+                    </Widget>
+                  </Children>
+                </ScrollablePanel>
+                <ScrollbarWidget Id="DirectorBodyScrollbar" WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="18" HorizontalAlignment="Right" AlignmentAxis="Vertical" MinValue="0" MaxValue="100" Sprite="scrollbar_9" Handle="ScrollbarHandle">
+                  <Children>
+                    <Widget Id="ScrollbarHandle" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="18" SuggestedHeight="30" MinHeight="20" Sprite="scroll_button_9" />
+                  </Children>
+                </ScrollbarWidget>
+              </Children>
+            </Widget>
+            <RichTextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="60" VerticalAlignment="Bottom" MarginBottom="98" MarginLeft="40" MarginRight="40" Brush="Popup.Description.Text" Brush.FontSize="17" Text="@SceneHint" ClipContents="true" CanBreakWords="true" />
+            <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" HorizontalAlignment="Center" VerticalAlignment="Bottom" MarginBottom="32" SuggestedHeight="60" MarginLeft="40" MarginRight="40" StackLayout.LayoutMethod="HorizontalLeftToRight">
+              <Children>
+                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="0" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteClose" ClipContents="true" UpdateChildrenStates="true">
+                  <Children>
+                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="返回游戏（保留配置）" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                  </Children>
+                </ButtonWidget>
+              </Children>
+            </ListPanel>
+            <Widget Id="PanelFrame" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Sprite="frame_9" IsEnabled="false" DoNotAcceptEvents="true" />
+            <Widget Id="TitleDivider" WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="18" MarginLeft="32" MarginRight="32" MarginTop="70" Sprite="StdAssets\Popup\divider" IsEnabled="false" DoNotAcceptEvents="true" />
+          </Children>
+        </Widget>
+        <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" IsVisible="@PickerVisible" Sprite="BlankWhiteSquare_9" Color="#000000CC">
+          <Children>
+            <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" HorizontalAlignment="Center" VerticalAlignment="Center" Sprite="StdAssets\Popup\canvas" Id="ResourcePickerDialog" MaxWidth="900" MaxHeight="900" MarginLeft="24" MarginRight="24" MarginTop="24" MarginBottom="24" ClipContents="true">
+              <Children>
+                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="40" Brush="Popup.Title.Text" Text="@PickerTitle" MarginTop="28" MarginLeft="40" MarginRight="40" Brush.FontSize="26" ClipContents="true" />
+                <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginTop="100" MarginBottom="150" MarginLeft="40" MarginRight="40" Id="ChoicesBody">
+                  <Children>
+                    <ScrollablePanel Id="ChoicesScroll" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" InnerPanel="ClipRect\InnerPanel" ClipRect="ClipRect" VerticalScrollbar="..\ChoicesScrollbar" AutoHideScrollBars="true" MarginRight="24">
+                      <Children>
+                        <Widget Id="ClipRect" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" ClipContents="true">
+                          <Children>
+                            <ListPanel Id="InnerPanel" WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" StackLayout.LayoutMethod="VerticalTopToBottom">
+                              <Children>
+                                <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="60" Sprite="General\CharacterCreation\name_input_area" ClipContents="true" DoNotAcceptEvents="true" MarginBottom="12">
+                                  <Children>
+                                    <EditableTextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Review.NameInput.Text" DefaultSearchText="按名称搜索，可直接点击列表" MaxLength="256" Brush.FontSize="20" Brush.TextHorizontalAlignment="Left" Brush.TextVerticalAlignment="Center" VerticalAlignment="Center" ClipContents="true" MarginLeft="12" MarginRight="12" MarginTop="10" MarginBottom="10" RealText="@FilterText" />
+                                  </Children>
+                                </Widget>
+                                <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" StackLayout.LayoutMethod="VerticalTopToBottom" DataSource="{Choices}">
+                                  <ItemTemplate>
+                                    <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="70" MarginBottom="8" Brush="Popup.SelectionElement.Tuple" DoNotPassEventsToChildren="true" Command.Click="ExecuteSelect" ClipContents="true" UpdateChildrenStates="true" MarginRight="0">
+                                      <Children>
+                                        <ScrollingTextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" Brush="Popup.Tuple.Text" Brush.FontSize="21" Text="@Name" ClipContents="true" MarginLeft="16" MarginRight="16" MarginTop="7" MarginBottom="0" IsAutoScrolling="false" ScrollOnHoverWidget=".." DefaultTextHorizontalAlignment="Left" Brush.TextHorizontalAlignment="Left" SuggestedHeight="28" />
+                                        <ScrollingTextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" Brush="Popup.Description.Text" Brush.FontSize="16" Text="@Detail" ClipContents="true" MarginLeft="16" MarginRight="16" MarginTop="39" MarginBottom="0" IsAutoScrolling="false" ScrollOnHoverWidget=".." DefaultTextHorizontalAlignment="Left" Brush.TextHorizontalAlignment="Left" SuggestedHeight="22" />
+                                      </Children>
+                                    </ButtonWidget>
+                                  </ItemTemplate>
+                                </ListPanel>
+                              </Children>
+                            </ListPanel>
+                          </Children>
+                        </Widget>
+                      </Children>
+                    </ScrollablePanel>
+                    <ScrollbarWidget Id="ChoicesScrollbar" WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="18" HorizontalAlignment="Right" AlignmentAxis="Vertical" MinValue="0" MaxValue="100" Sprite="scrollbar_9" Handle="ScrollbarHandle">
+                      <Children>
+                        <Widget Id="ScrollbarHandle" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="18" SuggestedHeight="30" MinHeight="20" Sprite="scroll_button_9" />
+                      </Children>
+                    </ScrollbarWidget>
+                  </Children>
+                </Widget>
+                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="32" Brush="Popup.Description.Text" Brush.FontSize="18" Text="@PageText" VerticalAlignment="Bottom" MarginBottom="102" MarginLeft="40" MarginRight="40" ClipContents="true" CanBreakWords="true" Brush.TextHorizontalAlignment="Center" />
+                <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" StackLayout.LayoutMethod="HorizontalLeftToRight" HorizontalAlignment="Center" VerticalAlignment="Bottom" MarginBottom="32" SuggestedHeight="60" MarginLeft="40" MarginRight="40">
+                  <Children>
+                    <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="8" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecutePreviousPage" ClipContents="true" UpdateChildrenStates="true">
+                      <Children>
+                        <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="上一页" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                      </Children>
+                    </ButtonWidget>
+                    <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="8" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteNextPage" ClipContents="true" UpdateChildrenStates="true">
+                      <Children>
+                        <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="下一页" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                      </Children>
+                    </ButtonWidget>
+                    <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="0" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteClosePicker" ClipContents="true" UpdateChildrenStates="true">
+                      <Children>
+                        <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="返回" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                      </Children>
+                    </ButtonWidget>
+                  </Children>
+                </ListPanel>
+                <Widget Id="PanelFrame" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Sprite="frame_9" IsEnabled="false" DoNotAcceptEvents="true" />
+                <Widget Id="TitleDivider" WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="18" MarginLeft="32" MarginRight="32" MarginTop="70" Sprite="StdAssets\Popup\divider" IsEnabled="false" DoNotAcceptEvents="true" />
+              </Children>
+            </Widget>
+          </Children>
+        </Widget>
+        <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" IsVisible="@OutputVisible" Sprite="BlankWhiteSquare_9" Color="#000000DD">
+          <Children>
+            <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" HorizontalAlignment="Center" VerticalAlignment="Center" Sprite="StdAssets\Popup\canvas" Id="OutputDirectoryDialog" MaxWidth="920" MaxHeight="520" MarginLeft="24" MarginRight="24" MarginTop="24" MarginBottom="24" ClipContents="true">
+              <Children>
+                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="40" Brush="Popup.Title.Text" Brush.FontSize="26" Text="选择视频存放位置" MarginTop="28" MarginLeft="40" MarginRight="40" ClipContents="true" />
+                <Widget Id="OutputDirectoryBody" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginTop="100" MarginBottom="108" MarginLeft="40" MarginRight="40">
+                  <Children>
+                    <ScrollablePanel Id="OutputDirectoryScroll" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" InnerPanel="ClipRect\InnerPanel" ClipRect="ClipRect" VerticalScrollbar="..\OutputDirectoryScrollbar" AutoHideScrollBars="true" MarginRight="24">
+                      <Children>
+                        <Widget Id="ClipRect" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" ClipContents="true">
+                          <Children>
+                            <ListPanel Id="InnerPanel" WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" StackLayout.LayoutMethod="VerticalTopToBottom">
+                              <Children>
+                                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" Brush="Popup.Description.Text" Brush.FontSize="20" Text="每个镜头输出独立 MP4；选择有足够空间的本地目录。" ClipContents="true" CanBreakWords="true" MinHeight="30" MaxHeight="112" MarginBottom="10" MarginTop="12" />
+                                <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="60" Sprite="General\CharacterCreation\name_input_area" ClipContents="true" DoNotAcceptEvents="true" MarginBottom="10">
+                                  <Children>
+                                    <EditableTextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Review.NameInput.Text" MaxLength="240" Brush.FontSize="20" Brush.TextHorizontalAlignment="Left" Brush.TextVerticalAlignment="Center" VerticalAlignment="Center" ClipContents="true" MarginLeft="12" MarginRight="12" MarginTop="10" MarginBottom="10" RealText="@OutputDirectory" />
+                                  </Children>
+                                </Widget>
+                                <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="60" StackLayout.LayoutMethod="HorizontalLeftToRight">
+                                  <Children>
+                                    <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="8" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteBrowseOutput" ClipContents="true" UpdateChildrenStates="true">
+                                      <Children>
+                                        <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="浏览文件夹" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                      </Children>
+                                    </ButtonWidget>
+                                    <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="0" MarginBottom="8" Brush="Popup.Done.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteConfirmOutput" ClipContents="true" UpdateChildrenStates="true">
+                                      <Children>
+                                        <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="确认并继续" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                                      </Children>
+                                    </ButtonWidget>
+                                  </Children>
+                                </ListPanel>
+                                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" Brush="Popup.Description.Text" Brush.FontSize="18" Text="@Status" MarginTop="8" ClipContents="true" CanBreakWords="true" MinHeight="30" MaxHeight="220" MarginBottom="10" />
+                              </Children>
+                            </ListPanel>
+                          </Children>
+                        </Widget>
+                      </Children>
+                    </ScrollablePanel>
+                    <ScrollbarWidget Id="OutputDirectoryScrollbar" WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="18" HorizontalAlignment="Right" AlignmentAxis="Vertical" MinValue="0" MaxValue="100" Sprite="scrollbar_9" Handle="ScrollbarHandle">
+                      <Children>
+                        <Widget Id="ScrollbarHandle" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="18" SuggestedHeight="30" MinHeight="20" Sprite="scroll_button_9" />
+                      </Children>
+                    </ScrollbarWidget>
+                  </Children>
+                </Widget>
+                <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="60" StackLayout.LayoutMethod="HorizontalLeftToRight" HorizontalAlignment="Center" VerticalAlignment="Bottom" MarginBottom="32" MarginLeft="40" MarginRight="40">
+                  <Children>
+                    <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginRight="0" MarginBottom="8" Brush="Popup.Cancel.Button.NineGrid" DoNotPassEventsToChildren="true" Command.Click="ExecuteClose" ClipContents="true" UpdateChildrenStates="true">
+                      <Children>
+                        <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Popup.Button.Text" Brush.FontSize="18" Text="返回" ClipContents="true" CanBreakWords="true" MarginLeft="14" MarginRight="14" MarginTop="4" MarginBottom="4" />
+                      </Children>
+                    </ButtonWidget>
+                  </Children>
+                </ListPanel>
+                <Widget Id="PanelFrame" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Sprite="frame_9" IsEnabled="false" DoNotAcceptEvents="true" />
+                <Widget Id="TitleDivider" WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="18" MarginLeft="32" MarginRight="32" MarginTop="70" Sprite="StdAssets\Popup\divider" IsEnabled="false" DoNotAcceptEvents="true" />
+              </Children>
+            </Widget>
+          </Children>
+        </Widget>
+      </Children>
+    </Widget>
+  </Window>
+</Prefab>

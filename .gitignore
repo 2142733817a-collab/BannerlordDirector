@@ -1,0 +1,65 @@
+# This repository tracks source, tests and build scripts, not a game installation.
+/*
+!/.gitignore
+!/.gitattributes
+!/README.md
+!/CodexTools/
+!/ModulePackage/
+
+/CodexTools/*
+!/CodexTools/AGENTS.md
+!/CodexTools/README.md
+!/CodexTools/Source/
+!/CodexTools/Scripts/
+!/CodexTools/Tests/
+!/CodexTools/Releases/
+
+# UI generation uses these two original project templates.
+/CodexTools/Releases/*
+!/CodexTools/Releases/ui-source-v0.7.3/
+
+# Keep the build output's parent directory in a fresh clone.
+/ModulePackage/*
+!/ModulePackage/.gitkeep
+
+# Temporary files and generated test/build output at any depth.
+**/[Bb]in/
+**/[Oo]bj/
+**/[Bb]uild/
+**/DirectorBuild/
+**/PanelBuild/
+**/[Ee]vidence/
+**/__pycache__/
+**/.vs/
+*.py[cod]
+*.py.*
+*.cache
+*.rsp
+*.dll
+*.exe
+*.pdb
+*.obj
+*.o
+*.lib
+*.exp
+*.zip
+*.7z
+*.dmp
+*.mp4
+*.wav
+*.bmp
+*.log
+
+# Local diagnostic output; tests regenerate these files when needed.
+/CodexTools/Tests/Managed/launcher-diagnosis-*.txt
+/CodexTools/Tests/Managed/managed-lifecycle.txt
+/CodexTools/Tests/Native/Verification-*.txt
+/CodexTools/Tests/UIA/protocol-verification.json
+
+# Never stage credentials or local configuration accidentally.
+.env
+.env.*
+*.pem
+*.pfx
+*.key
+*.p12
