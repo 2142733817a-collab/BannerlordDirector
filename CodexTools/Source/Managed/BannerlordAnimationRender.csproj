@@ -35,6 +35,13 @@
   <ItemGroup>
 
     <Reference Include="System.Runtime.Serialization" />
+    <!-- Game 1.5.x and the current UI frameworks expose .NET Standard 2.0 APIs. -->
+    <Reference Include="netstandard">
+      <HintPath Condition="'$(FrameworkPathOverride)' != ''">$(FrameworkPathOverride)\Facades\netstandard.dll</HintPath>
+      <HintPath Condition="'$(FrameworkPathOverride)' == '' and '$(TargetFrameworkRootPath)' != ''">$(TargetFrameworkRootPath)\$(TargetFrameworkVersion)\Facades\netstandard.dll</HintPath>
+      <HintPath Condition="'$(FrameworkPathOverride)' == '' and '$(TargetFrameworkRootPath)' == ''">$(MSBuildProgramFiles32)\Reference Assemblies\Microsoft\Framework\.NETFramework\$(TargetFrameworkVersion)\Facades\netstandard.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
     <Reference Include="System.Windows.Forms" />
     <Reference Include="0Harmony"><HintPath>$(GameRoot)\Modules\Bannerlord.Harmony\bin\Win64_Shipping_Client\0Harmony.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Bannerlord.ButterLib"><HintPath>$(GameRoot)\Modules\Bannerlord.ButterLib\bin\Win64_Shipping_Client\Bannerlord.ButterLib.dll</HintPath><Private>false</Private></Reference>

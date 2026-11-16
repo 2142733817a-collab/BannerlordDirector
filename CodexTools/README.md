@@ -38,7 +38,7 @@ v0.7.2 将导演侧栏、场景选择、资源选择和视频目录弹窗统一�
 
 ## 启动与入口
 
-适配本机 Bannerlord **1.4.8**。在普通游戏启动器启用 Harmony **2.4.2.248**、ButterLib **2.12.0**、UIExtenderEx **2.13.3**、MCM **5.12.3**，保持四前置原有依赖顺序，再启用 Native、SandBox Core、CustomBattle、SandBox，最后启用 **Bannerlord Director**。其他单人模块沿用自己的依赖关系。本 Mod 不用于多人或 Modding Kit。
+已使用本机 Bannerlord **1.5.7** 和对应前置完成编译及离线检查；实际游戏运行尚待验证。在普通游戏启动器启用 Harmony **2.4.2.248**、ButterLib **2.12.0**、UIExtenderEx **3.0.3**、MCM **5.13.1**，保持四前置原有依赖顺序，再启用 Native、SandBox Core、CustomBattle、SandBox，最后启用 **Bannerlord Director**。其他单人模块沿用自己的依赖关系。本 Mod 不用于多人或 Modding Kit。
 
 - **主菜单 → 导演模式**：先确认视频存放位置。可输入本地文件夹，或点“浏览文件夹”；推荐短路径，例如 `F:\导演视频`。之后切换“战斗场景”／“非战斗场景”，选择当前启用模块提供的关卡，进入独立导演场景。城镇中心支持资源中声明的城墙等级与攻城变体；未声明的资源会明确拒绝。
 - **现有单人场景 → Esc → 导演模式**：城镇、村庄、竞技场继续原版 NPC 和任务逻辑，叠加导演暂停、放置演员、控制人物和镜头。关闭面板归还原相机、输入和原 NPC 控制，仍留在原游戏场景。该入口不重载关卡或替换原战役队伍，时间、季节和天空保留原样。原版没有完整大气快照／恢复接口，因此此入口禁用环境编辑，避免关闭后无法恢复原光照。
@@ -105,12 +105,15 @@ v0.7.2 将导演侧栏、场景选择、资源选择和视频目录弹窗统一�
 
 构建与安装：
 
+在仓库根目录执行：
+
 ```powershell
-& 'E:\汉化mod\BannerlordDirector\CodexTools\Scripts\Build-GameMod.ps1'
-& 'E:\汉化mod\BannerlordDirector\CodexTools\Scripts\Install-Mod.ps1'
+$gameRoot = 'F:\steam\steamapps\common\Mount & Blade II Bannerlord'
+& .\CodexTools\Scripts\Build-GameMod.ps1 -GameRoot $gameRoot
+& .\CodexTools\Scripts\Install-Mod.ps1 -GameRoot $gameRoot
 ```
 
-运行包只有模块清单、单个 Client DLL、两个原版 Gauntlet 皮肤的界面文件，以及 `tools/ffmpeg.exe`、许可证和来源说明。每个验证完成的版本复制到 `F:\steam\steamapps\common\Mount & Blade II Bannerlord\Modules\BannerlordAnimationRender`。游戏／启动器／编辑器运行或文件被占用时拒绝替换，不强制结束进程。只覆盖自己的模块文件并保留其他用户文件；旧版编辑器 DLL 在备份后移除。
+运行包只有模块清单、单个 Client DLL、两个原版 Gauntlet 皮肤的界面文件，以及 `tools/ffmpeg.exe`、`tools/BarWindowCapture.exe`、许可证和来源说明。每个验证完成的版本复制到 `F:\steam\steamapps\common\Mount & Blade II Bannerlord\Modules\BannerlordAnimationRender`。游戏／启动器／编辑器运行或文件被占用时拒绝替换，不强制结束进程。只覆盖自己的模块文件并保留其他用户文件；旧版编辑器 DLL 在备份后移除。
 
 ButterLib 与 MCM 的本机 1.4.8 升级是单独的、校验过官方发行包的操作；旧版本保留在 `Releases/frameworks-before-v0.7.0-*`。不将四前置 DLL 复制进自己的模块。
 

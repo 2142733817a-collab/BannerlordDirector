@@ -29,7 +29,7 @@ foreach ($moduleId in @('Native','SandBoxCore','CustomBattle','Sandbox','Bannerl
     if (-not (Test-Path -LiteralPath (Join-Path $GameRoot "Modules\$moduleId\SubModule.xml"))) { throw "Required installed module missing: $moduleId" }
 }
 $dependencyEvidence = @( & (Join-Path $PSScriptRoot 'Verify-LauncherDependencies.ps1') -GameRoot $GameRoot -ManifestPath (Join-Path $PackageRoot 'SubModule.xml') )
-$minimums = @{ 'Bannerlord.Harmony'='2.4.2.248'; 'Bannerlord.ButterLib'='2.12.0'; 'Bannerlord.UIExtenderEx'='2.13.3'; 'Bannerlord.MBOptionScreen'='5.12.3' }
+$minimums = @{ 'Bannerlord.Harmony'='2.4.2.248'; 'Bannerlord.ButterLib'='2.12.0'; 'Bannerlord.UIExtenderEx'='3.0.3'; 'Bannerlord.MBOptionScreen'='5.13.1' }
 foreach ($moduleId in $minimums.Keys) {
     [xml]$installedDescriptor = Get-Content -LiteralPath (Join-Path $GameRoot "Modules\$moduleId\SubModule.xml") -Raw -Encoding UTF8
     $installedVersion = [version](([string]$installedDescriptor.Module.Version.value).TrimStart('v','e','a','b'))

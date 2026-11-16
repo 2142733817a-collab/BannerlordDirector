@@ -1,6 +1,6 @@
 # Bannerlord Director
 
-《骑马与砍杀 II：霸主》单人导演 Mod 的源码仓库。项目提供场景内人物、路线和镜头控制，以及所选单镜头的视频录制。当前源码版本为 **v0.8.11**，面向本机验证过的游戏版本 **1.4.8.119303**。
+《骑马与砍杀 II：霸主》单人导演 Mod 的源码仓库。项目提供场景内人物、路线和镜头控制，以及所选单镜头的视频录制。当前源码版本为 **v0.8.11**，已针对游戏 **1.5.7** 和对应前置完成编译与离线检查；实际游戏运行尚待验证。
 
 当前录制通过 Windows Graphics Capture 采集游戏窗口：一次录制一个镜头，支持停止后恢复导演界面。窗口采集的实际游戏帧率、闪烁和颜色仍需在目标机器实测；编码器离线测试不能替代游戏内验收。当前 MP4 不含音轨。
 
@@ -15,7 +15,7 @@
 
 ## 本地构建条件
 
-需要 Windows、.NET SDK、.NET Framework 4.7.2 引用程序集、Visual Studio C++ x64 构建工具和 Windows SDK 10.0.26100.0。需在本机安装兼容版本的《骑马与砍杀 II：霸主》以及 Harmony、ButterLib、UIExtenderEx、MCM 四前置；游戏和前置 DLL 不随仓库分发。
+需要 Windows、.NET SDK、.NET Framework 4.7.2 引用程序集、Visual Studio C++ x64 构建工具和 Windows SDK 10.0.26100.0。需准备兼容版本的《骑马与砍杀 II：霸主》以及 Harmony **2.4.2.248**、ButterLib **2.12.0**、UIExtenderEx **3.0.3**、MCM **5.13.1** 四前置；游戏和前置 DLL 不随仓库分发。
 
 测试使用 NuGet 缓存中的 `Mono.Cecil` **0.11.6**。录制测试和打包还需要自行准备匹配的 FFmpeg **9.0.2 essentials** 归档及解压内容：
 
