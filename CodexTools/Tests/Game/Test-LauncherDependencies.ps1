@@ -40,5 +40,5 @@ foreach ($case in @('wrong_case','missing_id','future_version','duplicate_id')) 
     source_manifest_sha256=(Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInvariant()
     verifier_sha256=(Get-FileHash -LiteralPath $verifier -Algorithm SHA256).Hash.ToLowerInvariant()
     actual_launcher_started=$false;actual_ui_checkbox_verified=$false
-} | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $taskTools 'Reports\launcher-dependencies-v0.8.11.json') -Encoding UTF8
+} | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $taskTools 'Reports\launcher-dependencies-v0.8.12.json') -Encoding UTF8
 Write-Output "Launcher dependency checks passed: $($checks.Count); incorrect ID case, missing module, too-old version and duplicate declarations rejected."

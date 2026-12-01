@@ -5,8 +5,14 @@ namespace BannerlordAnimationRender
     public sealed partial class GameDirectorUiVM
     {
         [DataSourceProperty] public MBBindingList<GameDirectorRouteOverlayVM> PreviewBars { get; private set; } = new MBBindingList<GameDirectorRouteOverlayVM>();
+        [DataSourceProperty] public bool CameraPreviewActive { get; private set; }
         public void RefreshCameraPreviewOverlay(bool active, int outputWidth, int outputHeight, float width, float height, float inverseScale)
         {
+            if (CameraPreviewActive != active)
+            {
+                CameraPreviewActive = active;
+                OnPropertyChanged("CameraPreviewActive"); NotifySceneTool();
+            }
             if (!active || outputWidth <= 0 || outputHeight <= 0 || !FinitePositive(width) || !FinitePositive(height) || !FinitePositive(inverseScale)) { PreviewBars.Clear(); return; }
             var fit = GameDirectorPreviewMath.Fit(outputWidth / (double)outputHeight, width / height);
             float x = (float)fit[0] * width * inverseScale, y = (float)fit[1] * height * inverseScale;

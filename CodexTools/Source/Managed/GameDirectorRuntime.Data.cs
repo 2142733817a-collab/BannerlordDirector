@@ -133,6 +133,8 @@ namespace BannerlordAnimationRender
             CharacterAppearance = CharacterAppearance == null ? null : CharacterAppearance.Copy(), ActionId = ActionId, RouteRunning = RouteRunning, Owned = Owned, HoldPosition = HoldPosition, Yaw = Yaw }; }
     }
 
+    public enum GameDirectorSceneTool { Select, PlaceActor, DeployAttacker, DeployDefender, MoveActor, RotateActor }
+
     public sealed class GameDirectorState
     {
         public GameDirectorActorInfo[] Actors { get; set; } = new GameDirectorActorInfo[0];
@@ -141,6 +143,7 @@ namespace BannerlordAnimationRender
         public string Status { get; set; } = "正在连接当前场景。";
         public bool PendingPlacement { get; set; }
         public bool PendingSceneTool { get; set; }
+        public GameDirectorSceneTool SceneTool { get; set; }
         public bool CanUndoEdit { get; set; }
         public bool CanRedoEdit { get; set; }
         public bool EditingPlaybackBlocked { get; set; }
@@ -163,6 +166,8 @@ namespace BannerlordAnimationRender
         public string ScenarioSummary { get; set; }
         public string ScenarioPayload { get; set; }
         public string CameraPayload { get; set; }
+        public long CameraCreationRevision { get; set; }
+        public int LastCreatedCameraId { get; set; }
         public bool RecordingActive { get; set; }
         public bool IsStandaloneScenario { get; set; }
         internal GameDirectorState Copy()
@@ -170,13 +175,14 @@ namespace BannerlordAnimationRender
             var actors = new GameDirectorActorInfo[Actors.Length];
             for (int i = 0; i < actors.Length; i++) actors[i] = Actors[i].Copy();
             return new GameDirectorState { Actors = actors, SelectedActorId = SelectedActorId, SelectedActorRevision = SelectedActorRevision, Status = Status,
-                PendingPlacement = PendingPlacement, PendingSceneTool = PendingSceneTool, CanUndoEdit = CanUndoEdit, CanRedoEdit = CanRedoEdit, EditingPlaybackBlocked = EditingPlaybackBlocked, TransformRevision = TransformRevision, CameraMode = CameraMode, DirectorSuspended = DirectorSuspended,
+                PendingPlacement = PendingPlacement, PendingSceneTool = PendingSceneTool, SceneTool = SceneTool, CanUndoEdit = CanUndoEdit, CanRedoEdit = CanRedoEdit, EditingPlaybackBlocked = EditingPlaybackBlocked, TransformRevision = TransformRevision, CameraMode = CameraMode, DirectorSuspended = DirectorSuspended,
                 TimeScale = TimeScale, CatalogState = CatalogState, CatalogMessage = CatalogMessage, CatalogRevision = CatalogRevision,
                 DraftPlanRevision = DraftPlanRevision, DraftPathName = DraftPathName, DraftRouteMode = DraftRouteMode, DraftCameraMode = DraftCameraMode,
                 DraftPoints = DraftPoints == null ? null : Array.ConvertAll(DraftPoints, p => (float[])p.Clone()),
                 StudioCameras = StudioCameras == null ? new string[0] : (string[])StudioCameras.Clone(),
                 StudioStatus = StudioStatus, VideoDirectory = VideoDirectory, ScenarioSummary = ScenarioSummary,
-                ScenarioPayload = ScenarioPayload, CameraPayload = CameraPayload, RecordingActive = RecordingActive, IsStandaloneScenario = IsStandaloneScenario,
+                ScenarioPayload = ScenarioPayload, CameraPayload = CameraPayload, CameraCreationRevision = CameraCreationRevision, LastCreatedCameraId = LastCreatedCameraId,
+                RecordingActive = RecordingActive, IsStandaloneScenario = IsStandaloneScenario,
                 DraftSteps = DraftSteps == null ? null : EditorRoutePlan.Validate(DraftSteps) };
         }
     }

@@ -32,7 +32,7 @@ if (!$?) { throw 'Reused route clock checks failed.' }
 if (!$?) { throw 'Game entry flow checks failed.' }
 & (Join-Path $toolsRoot 'Tests\GameUi\Build-GameUiTests.ps1') -GameRoot $GameRoot
 if (!$?) { throw 'Game UI binding/resource and model checks failed.' }
-& (Join-Path $toolsRoot 'Tests\Director\Test-EditHistory.ps1') -ReportDirectory (Join-Path $toolsRoot 'Reports\EditorGizmo-v0.8.11')
+& (Join-Path $toolsRoot 'Tests\Director\Test-EditHistory.ps1') -ReportDirectory (Join-Path $toolsRoot 'Reports\EditorGizmo-v0.8.12')
 if (!$?) { throw 'Actor transform history checks failed.' }
 & (Join-Path $toolsRoot 'Tests\Game\Test-GizmoMath.ps1')
 if (!$?) { throw 'Gizmo math checks failed.' }

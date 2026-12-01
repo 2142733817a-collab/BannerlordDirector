@@ -1,7 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Linq;
 using TaleWorlds.Engine;
 using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
@@ -11,6 +10,8 @@ namespace BannerlordAnimationRender
     public sealed partial class GameDirectorRuntime
     {
         private GameDirectorCameraBank _cameraBank;
+        private long _cameraCreationRevision;
+        private int _lastCreatedCameraId;
         private GameDirectorScenarioLogic _scenarioLogic;
         private string _battlePlacement;
         private GameDirectorScenarioOptions _placementOptions;
@@ -44,9 +45,8 @@ namespace BannerlordAnimationRender
             switch (command.Op)
             {
                 case "studio_output":
-                    if (_cameraBank != null && (_cameraBank.IsRecording || _cameraBank.IsArmed)) throw new InvalidOperationException("请先停止录制与等待触发，再更改输出目录。");
-                    var definitions = _cameraBank == null ? new GameDirectorCameraDefinition[0] : _cameraBank.Definitions;
-                    _cameraBank?.Dispose(); _cameraBank = null; foreach (var definition in definitions) CameraBank.Add(definition); _status = "视频目录已更新。"; break;
+                    _cameraBank?.SetOutputDirectory(GameDirectorProjectStorage.VideoDirectory);
+                    _status = "视频目录已更新。"; break;
                 case "studio_scenario": ScenarioLogic.ApplyEnvironment(GameDirectorProjectStorage.Deserialize<GameDirectorScenarioOptions>(command.StudioPayload).Copy()); _status = ScenarioLogic.ReadState().Message; break;
                 case "studio_reload": GameDirectorEntry.QueueStandaloneRestart(_mission, GameDirectorProjectStorage.Deserialize<GameDirectorScenarioOptions>(command.StudioPayload).Copy()); _status = "准备重载独立场景；本场景人物与镜头将清除。"; break;
                 case "studio_battle":
@@ -55,12 +55,14 @@ namespace BannerlordAnimationRender
                     if (command.CameraMode != "attack" && command.CameraMode != "defend") throw new ArgumentException("布阵阵营无效。");
                     _placementOptions = GameDirectorProjectStorage.Deserialize<GameDirectorScenarioOptions>(command.StudioPayload).Copy();
                     var previous = ScenarioLogic.Options; if (_placementOptions.Attacker.Position == null) _placementOptions.Attacker.Position = previous.Attacker.Position; if (_placementOptions.Defender.Position == null) _placementOptions.Defender.Position = previous.Defender.Position;
-                    _battlePlacement = command.CameraMode; _pendingPlacement = null; _transformActorId = 0; _status = "请在右侧可行走地面点击布阵位置。"; break;
+                    _battlePlacement = command.CameraMode; _pendingPlacement = null; _transformActorId = 0; _status = "左键点击可行走地面布置" + (_battlePlacement == "attack" ? "进攻方" : "防守方") + "，Esc 取消。"; break;
                 case "studio_battle_start": ScenarioLogic.StartBattle(); _status = "战斗已开始。"; break;
                 case "studio_battle_stop": ScenarioLogic.StopBattle(); _status = "战斗已停止。"; break;
                 case "studio_battle_clear": ScenarioLogic.ClearBattle(); _status = "已清除导演创建的战场部队。"; break;
-                case "studio_camera_add": int id = CameraBank.Add(PrepareCamera(command.StudioPayload)); _status = "已添加录像镜头 " + id + "。"; break;
-                case "studio_camera_update": var update = PrepareCamera(command.StudioPayload); update.Id = command.CameraId; CameraBank.Update(update); if (_studioPreviewCameraId == command.CameraId) EndStudioCameraPreview(); _status = "镜头已更新。"; break;
+                case "studio_camera_add":
+                    _lastCreatedCameraId = CameraBank.Add(PrepareCamera(command.StudioPayload));
+                    _cameraCreationRevision++; _status = "已添加镜头 " + _lastCreatedCameraId + "。"; break;
+                case "studio_camera_update": UpdateStudioCamera(command); _status = "镜头已更新。"; break;
                 case "studio_camera_remove": CameraBank.Remove(command.CameraId); if (_studioPreviewCameraId == command.CameraId) EndStudioCameraPreview(); _status = "镜头已移除。"; break;
                 case "studio_camera_preview":
                     BeginStudioCameraPreview(command.CameraId); break;
@@ -71,9 +73,14 @@ namespace BannerlordAnimationRender
                     captured.Position = null; captured.Target = null;
                     captured = PrepareCamera(GameDirectorProjectStorage.Serialize(captured)); captured.Id = command.CameraId; CameraBank.Update(captured);
                     _status = "已用当前编辑视角更新镜头姿态。"; break;
-                case "studio_record_manual": bool continuingPlan = CameraBank.IsArmed; ResumeControl(); CameraBank.StartSelected(command.CameraId); if (!continuingPlan) _studioClock.Stop(); _status = "已启动所选镜头录制。"; break;
+                case "studio_record_manual":
+                    bool continuingPlan = CameraBank.IsArmed;
+                    if (command.StudioPayload != null) UpdateStudioCamera(command);
+                    CameraBank.StartSelected(command.CameraId); ResumeControl();
+                    if (!continuingPlan) _studioClock.Stop(); _status = "已启动所选镜头录制。"; break;
                 case "studio_arm_all":
-                    ResumeControl(); CameraBank.ArmSelected(command.CameraId); _studioClock.Restart(); foreach (var route in _armedRoutes) route.Trigger = new GameDirectorRecordingTrigger(route.Definition); _status = "所选镜头与人物路线使用同一启动时刻；一次录制一个镜头，F9 / Esc 停止。"; break;
+                    if (command.StudioPayload != null) UpdateStudioCamera(command);
+                    CameraBank.ArmSelected(command.CameraId); ResumeControl(); _studioClock.Restart(); foreach (var route in _armedRoutes) route.Trigger = new GameDirectorRecordingTrigger(route.Definition); _status = "所选镜头与人物路线使用同一启动时刻；一次录制一个镜头，F9 / Esc 停止。"; break;
                 case "studio_stop_all": CameraBank.StopAll(); _studioClock.Stop(); foreach (var route in _armedRoutes) { Actor actor; if (_actors.TryGetValue(route.Command.ActorId, out actor) && actor.Route != null) StopRoute(actor); } _status = "全部录像停止，后台完成编码。"; break;
                 case "studio_route_prepare":
                     var triggerDefinition = PrepareCamera(command.StudioPayload); RequireActor(command.ActorId);
@@ -82,6 +89,13 @@ namespace BannerlordAnimationRender
                     _armedRoutes.RemoveAll(r => r.Command.ActorId == command.ActorId); _armedRoutes.Add(new ArmedRoute { Command = prepared, Definition = triggerDefinition.Copy() }); _status = "人物路线已加入触发列表；点击启动所选镜头计划。"; break;
                 default: throw new ArgumentException("不支持的导演工作室操作。");
             }
+        }
+        private void UpdateStudioCamera(GameDirectorCommand command)
+        {
+            var update = PrepareCamera(command.StudioPayload);
+            update.Id = command.CameraId;
+            CameraBank.Update(update);
+            if (_studioPreviewCameraId == command.CameraId) EndStudioCameraPreview();
         }
         public void RenderStudio(float dt)
         {
@@ -112,8 +126,10 @@ namespace BannerlordAnimationRender
             state.VideoDirectory = GameDirectorProjectStorage.VideoDirectory; state.ScenarioPayload = GameDirectorProjectStorage.Serialize(scenario.Options);
             state.ScenarioSummary = scenario.Options.Kind + " · " + scenario.Options.SceneName + "\n" + scenario.Message;
             state.CameraPayload = GameDirectorProjectStorage.Serialize(_cameraBank == null ? new GameDirectorCameraDefinition[0] : _cameraBank.Definitions);
+            state.CameraCreationRevision = _cameraCreationRevision;
+            state.LastCreatedCameraId = _lastCreatedCameraId;
             state.RecordingActive = _cameraBank != null && (_cameraBank.IsRecording || _cameraBank.IsArmed);
-            state.StudioStatus = _cameraBank == null ? "尚未创建录像镜头。" : _cameraBank.Status + "\n" + string.Join("\n", _cameraBank.GetStatuses().Select(s => s.Name + " · " + s.State + " · " + s.Frames + " 帧" + (string.IsNullOrEmpty(s.Error) ? "" : " · " + s.Error)));
+            state.StudioStatus = _cameraBank == null ? "" : _cameraBank.Status;
         }
     }
 }

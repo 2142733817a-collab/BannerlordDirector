@@ -36,10 +36,8 @@ namespace BannerlordAnimationRender
                 if (_layer != null) _layer.InputRestrictions.SetInputRestrictions(false, InputUsageMask.All);
                 _runtime.ApplyCamera(MissionScreen, dt, Vec2.Zero, Vec3.Zero);
                 _runtime.RecordingPresentationReady();
-                if (RawInput.IsKeyReleased(InputKey.F9) || RawInput.IsKeyReleased(InputKey.Escape))
-                {
-                    _runtime.StopWindowRecording(); _ignoreNativeEscapeThisFrame = true;
-                }
+                if (RawInput.IsKeyReleased(InputKey.Escape)) OnEscape();
+                else if (RawInput.IsKeyReleased(InputKey.F9)) _runtime.StopWindowRecording();
                 return true;
             }
             catch (Exception error)

@@ -119,7 +119,7 @@ namespace BannerlordAnimationRender
                 case "redo_edit": ApplyHistory(true); break;
                 case "spawn_actor":
                     _battlePlacement = null; _placementOptions = null; _transformActorId = 0;
-                    if (c.Position == null) { if (!_characters.ContainsKey(c.CharacterId ?? "")) throw new ArgumentException("人物资源尚未加载。"); _pendingPlacement = c; _status = "请在场景地面左键放置人物。"; }
+                    if (c.Position == null) { if (!_characters.ContainsKey(c.CharacterId ?? "")) throw new ArgumentException("人物资源尚未加载。"); _pendingPlacement = c; _status = "左键点击地面放置人物，Esc 取消。"; }
                     else SpawnActor(c.CharacterId, c.EquipmentIds, ToVec3(c.Position), c.CharacterAppearance); break;
                 case "select_actor": var selected = RequireActor(c.ActorId); _selectedActorId = c.ActorId; if (_transformActorId > 0) _transformActorId = selected.Owned ? selected.Id : 0; _status = "已选择人物。"; break;
                 case "remove_actor": RemoveActor(RequireActor(c.ActorId)); break;
@@ -260,7 +260,7 @@ namespace BannerlordAnimationRender
                 ActionMap map = EnsureActionMap(actor.Agent.ActionSet); maps[actor.Id] = map.Catalog;
             }
             lock (_gate) { _publishedActions = maps; _state = new GameDirectorState { Actors = actorData.ToArray(), SelectedActorId = _selectedActorId, SelectedActorRevision = _selectedActorRevision,
-                Status = _status, PendingSceneTool = HasPendingSceneTool, CanUndoEdit = _editHistory.CanUndo && !editingPlaybackBlocked, CanRedoEdit = _editHistory.CanRedo && !editingPlaybackBlocked, EditingPlaybackBlocked = editingPlaybackBlocked, TransformRevision = _transformRevision, PendingPlacement = _pendingPlacement != null, CameraMode = _cameraMode, DirectorSuspended = _suspended,
+                Status = _status, SceneTool = ActiveSceneTool, PendingSceneTool = HasPendingSceneTool, CanUndoEdit = _editHistory.CanUndo && !editingPlaybackBlocked, CanRedoEdit = _editHistory.CanRedo && !editingPlaybackBlocked, EditingPlaybackBlocked = editingPlaybackBlocked, TransformRevision = _transformRevision, PendingPlacement = _pendingPlacement != null, CameraMode = _cameraMode, DirectorSuspended = _suspended,
                 TimeScale = _requestedTime, CatalogState = _catalog.State, CatalogMessage = _catalog.Message, CatalogRevision = _catalog.Revision,
                 DraftPlanRevision = _draftRevision, DraftPathName = _draft == null ? null : _draft.PathName, DraftRouteMode = _draft == null ? null : _draft.RouteMode,
                 DraftCameraMode = _draft == null ? null : _draft.CameraMode,

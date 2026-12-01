@@ -5,7 +5,7 @@
 )
 $ErrorActionPreference = 'Stop'
 $taskTools = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
-if (!$ReportPath) { $ReportPath = Join-Path $taskTools 'Reports\game-contracts-v0.8.11.json' }
+if (!$ReportPath) { $ReportPath = Join-Path $taskTools 'Reports\game-contracts-v0.8.12.json' }
 $cecilPath = Join-Path $(if ([string]::IsNullOrWhiteSpace($env:NUGET_PACKAGES)) { Join-Path $env:USERPROFILE '.nuget\packages' } else { $env:NUGET_PACKAGES }) 'mono.cecil\0.11.6\lib\net40\Mono.Cecil.dll'
 Add-Type -Path $cecilPath
 $checks = [Collections.Generic.List[string]]::new()
@@ -36,7 +36,7 @@ $assembly = [Mono.Cecil.AssemblyDefinition]::ReadAssembly($ManagedAssembly)
 try {
     $allTypes = @(Get-AllTypes $assembly.MainModule.Types)
     Assert-Contract ($assembly.Name.Name -eq 'BannerlordAnimationRender') 'Assembly identity'
-    Assert-Contract ($assembly.Name.Version.ToString() -eq '0.8.11.0') 'Assembly version 0.8.11'
+    Assert-Contract ($assembly.Name.Version.ToString() -eq '0.8.12.0') 'Assembly version 0.8.12'
     Assert-Contract ($assembly.MainModule.Architecture.ToString() -eq 'AMD64') 'Client x64 architecture'
     Assert-Contract (@($allTypes | ForEach-Object { $_.Methods } | Where-Object { $_.IsPInvokeImpl }).Count -eq 0) 'No unmanaged patch or Qt entry points'
     Assert-Contract (@($assembly.MainModule.AssemblyReferences | Where-Object { $_.Name -match 'Editor|PresentationFramework' }).Count -eq 0) 'No editor or WPF UI dependencies'
@@ -97,7 +97,7 @@ try {
         Assert-Contract ($xml.DocumentElement.Name -eq 'Prefab') ('Gauntlet prefab XML: ' + $movie)
     }
     $report = [ordered]@{
-        result='passed'; version='0.8.11'; checks_passed=$checks.Count; checks=$checks.ToArray()
+        result='passed'; version='0.8.12'; checks_passed=$checks.Count; checks=$checks.ToArray()
         managed_sha256=(Get-FileHash -LiteralPath $ManagedAssembly -Algorithm SHA256).Hash.ToLowerInvariant()
         client_references=$referenceEvidence; evidence='compiled_client_assembly_metadata_and_IL'
         actual_game_load_verified=$false; visual_verified=$false; actual_mission_return_verified=$false; video_export_verified=$false

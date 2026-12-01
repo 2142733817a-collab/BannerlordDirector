@@ -45,5 +45,18 @@ internal static class GameUiEditingContracts
         vm.ExecuteChangeOutput();vm.RefreshSelectedActorOverlay(new float[]{500,500,10},new float[]{500,300,10},1920,1080,1);check(vm.SelectedActorOverlay.Count==0,"modal hides selection marker");vm.ExecuteCloseOutput();
         s.State.RecordingActive=true;vm.RefreshSelectedActorOverlay(new float[]{500,500,10},new float[]{500,300,10},1920,1080,1);check(vm.SelectedActorOverlay.Count==0,"recording hides selection marker");
         s.State.RecordingActive=false;vm.RefreshSelectedActorOverlay(new float[]{500,500,-1},new float[]{500,300,10},1920,1080,1);check(vm.SelectedActorOverlay.Count==0,"behind-camera selection projection is hidden");
+        s.State.SceneTool=GameDirectorSceneTool.DeployDefender;vm.Tick(.5f);
+        check(s.State.Copy().SceneTool==GameDirectorSceneTool.DeployDefender && vm.SceneHint.Contains("防守方") && vm.SceneHint.Contains("Esc") && !vm.SelectToolActive,"active deployment side and exit key survive published state");
+        vm.RefreshCameraPreviewOverlay(true,1280,720,1920,1080,1);
+        check(vm.CameraPreviewActive && vm.SceneHint.Contains("返回编辑视角"),"camera preview owns the viewport hint and exit button");
+        vm.RefreshCameraPreviewOverlay(false,0,0,1920,1080,1);
+        check(!vm.CameraPreviewActive && vm.SceneHint.Contains("防守方"),"leaving preview restores the current tool hint");
+        vm.ExecuteDrawRoute();vm.AddGroundPoint(new float[]{4,3,0});
+        check(vm.SceneHint.Contains("人物路线 1/64") && vm.SceneHint.Contains("Ctrl+Z"),"drawing shows point count and route-specific undo");
+        vm.ExecuteUndoRoutePoint();check(vm.SceneHint.Contains("人物路线 0/64"),"route undo refreshes the context hint");
+        vm.ExecuteCancelRoute();s.State.SceneTool=GameDirectorSceneTool.RotateActor;vm.Tick(.5f);
+        check(vm.RotateToolActive && !vm.SelectToolActive && !vm.MoveToolActive,"toolbar highlights only the active actor tool");
+        vm.RefreshCameraPreviewOverlay(true,1280,720,1920,1080,1);
+        check(!vm.RotateToolActive && !vm.SelectToolActive && !vm.MoveToolActive,"preview suppresses the previous actor tool highlight");
     }
 }

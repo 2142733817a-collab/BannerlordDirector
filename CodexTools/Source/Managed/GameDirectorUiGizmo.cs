@@ -14,6 +14,7 @@ namespace BannerlordAnimationRender
             _gizmoDragging = value;
             OnPropertyChanged("GizmoDragging");
             OnPropertyChanged("WorkspaceEnabled");
+            OnPropertyChanged("SceneHint");
         }
         internal void ClearGizmoOverlay() { GizmoOverlay.Clear(); _gizmoItemsUsed=0; }
         internal void BeginGizmoOverlayFrame() { _gizmoItemsUsed=0; }

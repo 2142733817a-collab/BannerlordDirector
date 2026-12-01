@@ -33,7 +33,8 @@ namespace BannerlordAnimationRender
         }
         private readonly Mission _mission;
         private readonly Func<int, Agent> _resolve;
-        private readonly string _outputRoot, _encoderPath, _capturePath;
+        private string _outputRoot;
+        private readonly string _encoderPath, _capturePath;
         private readonly int _threadId;
         private readonly List<Slot> _slots = new List<Slot>();
         private readonly Stopwatch _epoch = new Stopwatch();
@@ -76,6 +77,13 @@ namespace BannerlordAnimationRender
             if (_slots.Count >= 8) throw new InvalidOperationException("最多可配置 8 个镜头，每次录制所选的一个。");
             var copy = definition.Copy(); copy.Id = _nextId++; copy.Validate();
             _slots.Add(new Slot { Definition = copy }); return copy.Id;
+        }
+        public void SetOutputDirectory(string directory)
+        {
+            AssertThread();
+            // An active capture already owns its session folder. Only a future
+            // StartSession reads this root, so all saved slot IDs stay valid.
+            _outputRoot = GameDirectorRecordingPaths.ValidateRoot(directory, true);
         }
         public void Update(GameDirectorCameraDefinition definition)
         {

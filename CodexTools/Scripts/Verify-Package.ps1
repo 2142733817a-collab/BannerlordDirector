@@ -22,7 +22,7 @@ $ffmpegSource = Get-Content -LiteralPath (Join-Path $PackageRoot 'tools\FFmpeg-S
 if ($ffmpegLicense -notmatch 'GNU GENERAL PUBLIC LICENSE' -or $ffmpegLicense -notmatch 'Version 3') { throw 'Missing original FFmpeg GPL v3 license.' }
 if ($ffmpegSource -notmatch 'https://github.com/FFmpeg/FFmpeg/commit/946fcce07b' -or $ffmpegSource -notmatch '9\.0\.2-essentials_build') { throw 'Missing matching FFmpeg source and build attribution.' }
 [xml]$descriptor = Get-Content -LiteralPath (Join-Path $PackageRoot 'SubModule.xml') -Raw -Encoding UTF8
-if ($descriptor.Module.Id.value -ne 'BannerlordAnimationRender' -or $descriptor.Module.Version.value -ne 'v0.8.11') { throw 'Unexpected module identity/version.' }
+if ($descriptor.Module.Id.value -ne 'BannerlordAnimationRender' -or $descriptor.Module.Version.value -ne 'v0.8.12') { throw 'Unexpected module identity/version.' }
 if ($descriptor.Module.SingleplayerModule.value -ne 'true' -or $descriptor.Module.MultiplayerModule.value -ne 'false') { throw 'Wrong game scope.' }
 foreach ($moduleId in @('Native','SandBoxCore','CustomBattle','Sandbox','Bannerlord.Harmony','Bannerlord.ButterLib','Bannerlord.UIExtenderEx','Bannerlord.MBOptionScreen')) {
     if ($moduleId -cnotin @($descriptor.Module.DependedModules.DependedModule.Id)) { throw "Missing required module: $moduleId" }
@@ -40,7 +40,7 @@ foreach ($relative in $allowed | Where-Object { $_ -like '*.xml' }) {
     if ($null -eq $validXml.DocumentElement) { throw "Empty XML: $relative" }
 }
 [ordered]@{
-    result='passed'; module='BannerlordAnimationRender'; version='0.8.11'; package=$PackageRoot
+    result='passed'; module='BannerlordAnimationRender'; version='0.8.12'; package=$PackageRoot
     hashes_sha256=$hashes; runtime='pure_singleplayer_client_managed_gauntlet'
     main_menu='independent_scene_after_game_loading'; mission_escape='attach_panel_same_mission_return'
     real_game_test=$false; video_export='single_game_window_wgc_bgra_requires_game_test'; framework_minimums=$minimums

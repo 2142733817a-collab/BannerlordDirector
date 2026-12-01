@@ -50,6 +50,7 @@ namespace BannerlordAnimationRender
         private float _poll, _speed = GameDirectorDefaults.Read().DefaultWalkSpeed;
         private bool _pickerVisible, _drawingRoute, _pickerWaiting;
         private GameDirectorState _state;
+        private GameDirectorSceneTool _activeSceneTool;
         public GameDirectorUiVM(IGameDirectorUiSession session, Action close)
         {
             _session = session ?? throw new ArgumentNullException("session"); _close = close ?? delegate { };
@@ -69,13 +70,44 @@ namespace BannerlordAnimationRender
         [DataSourceProperty] public string FilterText { get { return _filter; } set { _filter = (value ?? "").Substring(0, Math.Min(256, (value ?? "").Length)); _offset = 0; OnPropertyChangedWithValue(_filter, "FilterText"); if (PickerVisible) LoadPage(); } }
         [DataSourceProperty] public string PlanName { get { return _planName; } set { _planName = (value ?? "").Substring(0, Math.Min(64, (value ?? "").Length)); OnPropertyChangedWithValue(_planName, "PlanName"); } }
         [DataSourceProperty] public string StepSettings { get { return _selectedStep < 0 || _selectedStep >= Steps.Count ? "选中片段后调整时长、终点或动作" : "片段 " + (_selectedStep + 1) + " · " + Steps[_selectedStep].Name; } }
-        [DataSourceProperty] public string SceneHint { get { return "场景中按住右键：转向 / WASD 移动 · Q 降 / E 升 · Shift 加速 · F10 面板"; } }
+        [DataSourceProperty] public string SceneHint
+        {
+            get
+            {
+                if (CameraPreviewActive) return "镜头预览 · Esc 返回编辑视角";
+                if (DrawingRoute) return RouteDrawingHint;
+                if (GizmoDragging) return "拖动中 · Ctrl 吸附 · 松开左键应用 · Esc 撤回本次拖动";
+                switch (_activeSceneTool)
+                {
+                    case GameDirectorSceneTool.PlaceActor: return "放置人物 · 左键点击地面 · Esc 取消";
+                    case GameDirectorSceneTool.DeployAttacker: return "布置进攻方 · 左键点击可行走地面 · Esc 取消";
+                    case GameDirectorSceneTool.DeployDefender: return "布置防守方 · 左键点击可行走地面 · Esc 取消";
+                    case GameDirectorSceneTool.MoveActor: return "移动人物 · 拖动坐标轴 · E 切换旋转 · Esc 返回选择";
+                    case GameDirectorSceneTool.RotateActor: return "旋转人物 · 拖动圆环 · W 切换移动 · Esc 返回选择";
+                    default: return "左键选人 · 按住右键转向，WASD 移动，Q 降 E 升，Shift 加速";
+                }
+            }
+        }
+        private bool SceneToolActive(GameDirectorSceneTool tool) { return !DrawingRoute && !CameraPreviewActive && _activeSceneTool == tool; }
+        [DataSourceProperty] public bool SelectToolActive { get { return SceneToolActive(GameDirectorSceneTool.Select); } }
+        [DataSourceProperty] public bool MoveToolActive { get { return SceneToolActive(GameDirectorSceneTool.MoveActor); } }
+        [DataSourceProperty] public bool RotateToolActive { get { return SceneToolActive(GameDirectorSceneTool.RotateActor); } }
+        private void NotifySceneTool()
+        {
+            OnPropertyChanged("SceneHint");
+            OnPropertyChanged("SelectToolActive"); OnPropertyChanged("MoveToolActive"); OnPropertyChanged("RotateToolActive");
+        }
         [DataSourceProperty] public bool DrawingRoute { get { return _drawingRoute; } }
         public void Tick(float dt) { _poll += Math.Max(0, dt); if (_poll >= .4f) { _poll = 0; Poll(); } }
         private void Poll()
         {
             try {
+                bool wasPaused = ScenePaused;
+                bool wasStandalone = IsStandaloneScenario;
                 _state = _session.ReadState(); if (_state == null) return;
+                if (wasPaused != ScenePaused) { OnPropertyChanged("ScenePaused"); OnPropertyChanged("ScenePlaying"); }
+                if (wasStandalone != IsStandaloneScenario) OnPropertyChanged("UsesMissionEnvironment");
+                if (_activeSceneTool != _state.SceneTool) { _activeSceneTool = _state.SceneTool; NotifySceneTool(); }
                 RefreshSceneActorList();
                 if (_state.SelectedActorId != _lastSceneActorId) {
                     _lastSceneActorId = _state.SelectedActorId; SelectActor(_state.SelectedActorId);
@@ -108,10 +140,18 @@ namespace BannerlordAnimationRender
         {
             Choices.Clear(); _pickerWaiting = false;
             try {
-                if (_pickerKind == "actor" || _pickerKind == "trigger_actor") {
+                if (_pickerKind == "actor" || _pickerKind == "trigger_actor" || _pickerKind == "route_trigger_actor") {
                     var actors = _state == null || _state.Actors == null ? new GameDirectorActorInfo[0] : _state.Actors;
                     var matches = actors.Where(a => string.IsNullOrEmpty(_filter) || ActorName(a).IndexOf(_filter, StringComparison.OrdinalIgnoreCase) >= 0 || (a.CharacterId ?? "").IndexOf(_filter, StringComparison.OrdinalIgnoreCase) >= 0).ToArray(); _total = matches.Length;
-                    foreach (var actor in matches.Skip(_offset).Take(PageSize)) { int selected = actor.Id; string label = ActorName(actor); bool trigger = _pickerKind == "trigger_actor"; Choices.Add(new GameDirectorUiChoiceVM(label, () => { if (trigger) { _ids["trigger_actor"] = selected.ToString(CultureInfo.InvariantCulture); _names["trigger_actor"] = label; RefreshControls(); } else { SelectActor(selected); Send(new GameDirectorCommand { Op = "select_actor", ActorId = selected }); } PickerVisible = false; }, "人物 " + selected.ToString(CultureInfo.InvariantCulture) + " · " + actor.CharacterId)); }
+                    string selectionKind = _pickerKind;
+                    foreach (var actor in matches.Skip(_offset).Take(PageSize)) {
+                        int selected = actor.Id; string label = ActorName(actor);
+                        Choices.Add(new GameDirectorUiChoiceVM(label, () => {
+                            if (selectionKind == "actor") { SelectActor(selected); Send(new GameDirectorCommand { Op = "select_actor", ActorId = selected }); }
+                            else { _ids[selectionKind] = selected.ToString(CultureInfo.InvariantCulture); _names[selectionKind] = label; RefreshControls(); }
+                            PickerVisible = false;
+                        }, "人物 " + selected.ToString(CultureInfo.InvariantCulture) + " · " + actor.CharacterId));
+                    }
                 } else if (_pickerKind == "camera" || _pickerKind == "route_mode") {
                     var values = _pickerKind == "camera" ? new[] {new[] {"free","自由镜头"},new[] {"fixed","固定镜头"},new[] {"third","第三人称跟随"},new[] {"first","第一人称跟随"},new[] {"path","镜头路线"}} : new[] {new[] {"nav","导航避障"},new[] {"exact","严格沿路线"}};
                     _total = values.Length; foreach (var value in values) AddChoice(value[0], value[1]);
@@ -130,7 +170,7 @@ namespace BannerlordAnimationRender
         }
         private void AddChoice(string id, string name)
         {
-            string kind = _pickerKind; Choices.Add(new GameDirectorUiChoiceVM(name, () => { _ids[kind] = id; _names[kind] = name; PickerVisible = false; RefreshControls(); Status = kind == "character" ? "人物已选择；装备与骨骼由资源自动匹配。点击创建后，在右侧地面左键放置。" : "已选择 " + name; }, id));
+            string kind = _pickerKind; Choices.Add(new GameDirectorUiChoiceVM(name, () => { _ids[kind] = id; _names[kind] = name; PickerVisible = false; RefreshControls(); Status = kind == "character" ? "已选人物模板。确认外观和装备后，点击放置并左键选择地面。" : "已选择 " + name; }, id));
         }
         public void ExecutePreviousPage() { if (_offset > 0) { _offset = Math.Max(0, _offset - PageSize); LoadPage(); } }
         public void ExecuteNextPage() { if (_offset + PageSize < _total) { _offset += PageSize; LoadPage(); } }

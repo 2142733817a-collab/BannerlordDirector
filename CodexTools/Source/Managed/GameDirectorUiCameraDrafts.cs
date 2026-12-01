@@ -17,18 +17,28 @@ namespace BannerlordAnimationRender
             internal float[][] Points;
         }
         private readonly Dictionary<int, CameraEditorDraft> _cameraEditorDrafts = new Dictionary<int, CameraEditorDraft>();
-        private string _lastCameraPayload;
+        private CameraEditorDraft _savedCameraForm, _blankCameraForm;
+        private long _cameraCreationRevision;
+        private string _lastCameraPayload, _cameraPlanRevision;
         [DataSourceProperty] public string CameraRouteSummary { get { return "独立镜头路线：" + _studioCameraPoints.Count + " / 64 个点"; } }
         [DataSourceProperty] public string CameraActorSummary { get { return _studioFollowActorId > 0 ? "跟随人物 " + _studioFollowActorId : "未绑定跟随人物"; } }
         private float[][] CopyStudioCameraPoints() { return _studioCameraPoints.Select(p => (float[])p.Clone()).ToArray(); }
         private void NotifyCameraDraft() { OnPropertyChanged("CameraRouteSummary"); OnPropertyChanged("CameraActorSummary"); }
-        private void SaveCameraEditorDraft()
+        private CameraEditorDraft CaptureCameraForm()
         {
-            _cameraEditorDrafts[_studioCameraId] = new CameraEditorDraft {
+            return new CameraEditorDraft {
                 Fields = _studioFields.Where(p => CameraFields.Contains(p.Value)).ToDictionary(p => p.Key, p => p.Value.Value),
                 Mode = Id("shot_mode"), Trigger = Id("record_trigger"), TriggerActor = Id("trigger_actor"), TriggerActorName = Name("trigger_actor", "当前选中人物"),
                 FollowActor = _studioFollowActorId, Points = CopyStudioCameraPoints()
             };
+        }
+        private bool CameraFormChanged()
+        {
+            return _savedCameraForm == null || _savedCameraForm.Fields.Any(p => Value(p.Key) != p.Value)
+                || _savedCameraForm.Mode != Id("shot_mode") || _savedCameraForm.Trigger != Id("record_trigger")
+                || _savedCameraForm.TriggerActor != Id("trigger_actor") || _savedCameraForm.FollowActor != _studioFollowActorId
+                || _savedCameraForm.Points.Length != _studioCameraPoints.Count
+                || _savedCameraForm.Points.Where((p, i) => !p.SequenceEqual(_studioCameraPoints[i])).Any();
         }
         private bool RestoreCameraEditorDraft(int id)
         {
@@ -37,13 +47,23 @@ namespace BannerlordAnimationRender
             _ids["shot_mode"] = draft.Mode; _ids["record_trigger"] = draft.Trigger;
             _ids["trigger_actor"] = draft.TriggerActor; _names["trigger_actor"] = draft.TriggerActorName;
             _studioFollowActorId = draft.FollowActor; _studioCameraPoints.Clear(); _studioCameraPoints.AddRange(draft.Points.Select(p => (float[])p.Clone()));
-            NotifyCameraDraft(); RefreshStudioControls(); Status = "已恢复该镜头的独立编辑草稿；更新镜头后保存项目。"; return true;
+            NotifyCameraDraft(); RefreshStudioControls(); RefreshControls(); return true;
         }
         private void PollCameraDefinitions(string payload)
         {
-            if (_lastCameraPayload == payload) return;
+            bool replacingPlan = _state.DraftPlanRevision != _cameraPlanRevision;
+            if (!replacingPlan && _lastCameraPayload == payload && _cameraCreationRevision == _state.CameraCreationRevision) return;
             var next = GameDirectorProjectStorage.Deserialize<GameDirectorCameraDefinition[]>(payload);
-            foreach (var old in _studioDefinitions)
+            var previous = _studioDefinitions;
+            _studioDefinitions = next;
+            if (replacingPlan) {
+                _cameraEditorDrafts.Clear();
+                _studioCameraId = 0; _savedCameraForm = null;
+                _cameraEditorDrafts[0] = _blankCameraForm;
+                RestoreCameraEditorDraft(0);
+                _cameraPlanRevision = _state.DraftPlanRevision;
+            }
+            foreach (var old in previous)
             {
                 var current = next.FirstOrDefault(c => c.Id == old.Id);
                 if (current == null || GameDirectorProjectStorage.Serialize(current) != GameDirectorProjectStorage.Serialize(old))
@@ -53,11 +73,32 @@ namespace BannerlordAnimationRender
                     {
                         ExecuteCancelRoute();
                         if (current != null) LoadStudioCamera(current);
-                        else { _studioCameraId = 0; _studioFollowActorId = 0; _studioCameraPoints.Clear(); NotifyCameraDraft(); }
+                        else { _studioCameraId = 0; _savedCameraForm = null; RestoreCameraEditorDraft(0); }
                     }
                 }
             }
-            _studioDefinitions = next; _lastCameraPayload = payload;
+            StudioCameras.Clear();
+            foreach (var camera in next) {
+                int id = camera.Id;
+                string name = id + " · " + camera.Name + " · " + GameDirectorDisplayNames.Mode(camera.Mode);
+                StudioCameras.Add(new GameDirectorUiChoiceVM(name, () => {
+                    SelectStudioCamera(id);
+                    if (!RecordingPage) ExecuteCameraPage();
+                }, GameDirectorDisplayNames.Trigger(camera.Trigger)));
+            }
+            if (_cameraCreationRevision != _state.CameraCreationRevision)
+                SelectStudioCamera(_state.LastCreatedCameraId);
+            _cameraCreationRevision = _state.CameraCreationRevision;
+            _lastCameraPayload = payload;
+            RefreshCameraSelection();
+        }
+        private void RefreshCameraSelection()
+        {
+            for (int i = 0; i < StudioCameras.Count; i++)
+                StudioCameras[i].IsSelected = _studioDefinitions[i].Id == _studioCameraId;
+            OnPropertyChanged("HasSelectedCamera");
+            OnPropertyChanged("NoStudioCameras");
+            OnPropertyChanged("RecordingTargetSummary");
         }
         public void ExecuteBindCameraActor() { Guard(() => { if (_actorId <= 0) throw new InvalidOperationException("请先从场景对象选择人物。"); _studioFollowActorId = _actorId; NotifyCameraDraft(); RefreshStudioControls(); Status = "镜头跟随人物已绑定；点击更新镜头应用。"; }); }
         public void ExecuteCopyActorRouteToCamera()

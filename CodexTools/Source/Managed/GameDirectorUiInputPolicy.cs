@@ -11,9 +11,9 @@ namespace BannerlordAnimationRender
 
     public static class GameDirectorUiInputPolicy
     {
-        public static bool CaptureCamera(bool captured, bool rightDown, bool modal, bool editingText, bool insideScene, bool overUi)
+        public static bool CaptureCamera(bool captured, bool rightDown, bool rightPressed, bool viewportBlocked, bool editingText, bool insideScene, bool overUi)
         {
-            return rightDown && !modal && !editingText && (captured || insideScene && !overUi);
+            return rightDown && !viewportBlocked && !editingText && (captured || rightPressed && insideScene && !overUi);
         }
 
         // Native layer.HitTest checks actual widget bounds. The scene viewport

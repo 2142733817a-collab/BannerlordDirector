@@ -257,7 +257,7 @@ internal static class GameUiLayoutContracts
         var positions = new Dictionary<string, Tuple<Layout, float, float>>(StringComparer.Ordinal);
         CollectEditorPositions(root, 0, 0, positions);
         var view = positions["SceneViewport"];
-        if (Math.Abs(view.Item3 - 96 * scale) > .1f || Math.Abs(view.Item3 + view.Item1.Height - (root.Height - 24 * scale)) > .1f)
+        if (Math.Abs(view.Item3 - 70 * scale) > .1f || Math.Abs(view.Item3 + view.Item1.Height - (root.Height - 24 * scale)) > .1f)
             throw new Exception("scene viewport runs between the compact top bars and bottom status");
         var statusPosition = positions["DirectorStatusBar"];
         if (Math.Abs(statusPosition.Item3 + statusPosition.Item1.Height - root.Height) > .1f)
@@ -301,7 +301,7 @@ internal static class GameUiLayoutContracts
             foreach (string left in new[] { "hidden", "objects", "resources" })
             foreach (string view in new[] { "hidden" }.Concat(pages))
                 foreach (bool standaloneBattle in new[] { true, false })
-                    foreach (string menu in new[] { "none", "File", "Create", "Scene", "Camera", "Window" })
+                    foreach (string menu in new[] { "none", "File", "Window" })
                     {
                         var scenario = new Scenario { Name = "editor/" + left + "/" + view + "/" + menu + (standaloneBattle ? "/standalone-battle" : "/existing-civilian") };
                         bool inspector = pages.Contains(view);
@@ -314,13 +314,26 @@ internal static class GameUiLayoutContracts
                         scenario.Visibility["LeftDockVisible"] = left != "hidden";
                         scenario.Visibility["RightDockVisible"] = view != "hidden";
                         scenario.Visibility["BottomDockVisible"] = false;
-                        foreach (string item in new[] { "File", "Create", "Scene", "Camera", "Window" }) scenario.Visibility[item + "MenuVisible"] = item == menu;
+                        foreach (string item in new[] { "File", "Window" }) scenario.Visibility[item + "MenuVisible"] = item == menu;
                         scenario.Visibility["EditorMenuVisible"] = menu != "none";
                         scenario.Visibility["WorkspaceVisible"] = true;
                         scenario.Visibility["PickerVisible"] = false;
                         scenario.Visibility["OutputVisible"] = false;
                         scenario.Visibility["IsStandaloneScenario"] = standaloneBattle;
                         scenario.Visibility["IsBattleScene"] = standaloneBattle;
+                        scenario.Visibility["UsesMissionEnvironment"] = !standaloneBattle;
+                        scenario.Visibility["ScenePlaying"] = !standaloneBattle;
+                        scenario.Visibility["ScenePaused"] = standaloneBattle;
+                        scenario.Visibility["CameraPreviewActive"] = view == "CameraPage";
+                        scenario.Visibility["CameraListInInspector"] = left != "objects";
+                        scenario.Visibility["NoStudioCameras"] = left == "hidden";
+                        scenario.Visibility["HasSelectedCamera"] = left != "hidden";
+                        scenario.Visibility["RoutePlanOpen"] = standaloneBattle;
+                        scenario.Visibility["PreciseTransformOpen"] = standaloneBattle;
+                        scenario.Visibility["CameraUsesActor"] = left == "objects";
+                        scenario.Visibility["CameraUsesPath"] = left == "resources";
+                        scenario.Visibility["RouteUsesTime"] = scenario.Visibility["RecordingUsesTime"] = left == "objects";
+                        scenario.Visibility["RouteUsesProximity"] = scenario.Visibility["RecordingUsesProximity"] = left == "resources";
                         states.Add(scenario);
                     }
             states.Add(new Scenario { Name = "resource-picker" });
@@ -370,7 +383,7 @@ internal static class GameUiLayoutContracts
                 state.Visibility["EditorObjectsTab"] = true;
                 state.Visibility["EditorResourcesTab"] = false;
                 foreach (string page in pages) state.Visibility[page] = page == "ScenePage";
-                foreach (string menu in new[] { "File", "Create", "Scene", "Camera", "Window" }) state.Visibility[menu + "MenuVisible"] = false;
+                foreach (string menu in new[] { "File", "Window" }) state.Visibility[menu + "MenuVisible"] = false;
                 state.Visibility["EditorMenuVisible"] = false;
             }
         }
@@ -466,8 +479,30 @@ internal static class GameUiLayoutContracts
         XDocument baseline = XDocument.Load(baselinePath);
         XElement original = baseline.Descendants().Single(e => (string)e.Attribute("Id") == "DirectorWorkspace");
         XElement workspace = current.Descendants().Single(e => (string)e.Attribute("Id") == "DirectorWorkspace");
-        check(InteractionSignature(original).SetEquals(InteractionSignature(workspace)),
-            "surface and layout repairs preserve workspace commands and data bindings");
+        // The new navigation replaces duplicate menu commands. Keep every other
+        // original interaction reachable while allowing conditional controls.
+        var retained = InteractionSignature(original);
+        retained.ExceptWith(new[] {
+            "Command.Click=ExecuteCreateMenu", "Command.Click=ExecuteSceneMenu", "Command.Click=ExecuteCameraMenu",
+            "IsVisible=@CreateMenuVisible", "IsVisible=@SceneMenuVisible", "IsVisible=@CameraMenuVisible",
+            "Command.Click=ExecuteInspectorTab", "Command.Click=ExecuteEditorRecord", "Command.Click=ExecuteEditorStopRecord",
+            "Command.Click=ExecuteSave", "Command.Click=ExecuteLoad", "Command.Click=ExecuteChangeOutput", "Command.Click=ExecuteReset",
+            "DataSource={EditorRecordHint}", "DataSource={EditorStopRecordHint}", "DataSource={TriggerFields}", "IsEnabled=@IsStandaloneScenario"
+        });
+        check(retained.IsSubsetOf(InteractionSignature(workspace)), "existing editor actions and data remain reachable through task navigation");
+        var nav = workspace.Descendants().Single(e => (string)e.Attribute("Id") == "EditorMenuBar");
+        foreach (string page in new[] { "Scene", "Character", "Battle", "Route", "Camera", "Recording" })
+            check(nav.Descendants("ButtonWidget").Count(e => (string)e.Attribute("Command.Click") == "Execute" + page + "Page") == 1,
+                "one top-level navigation button for " + page);
+        var projectMenu = workspace.Descendants().Single(e => (string)e.Attribute("Id") == "FileMenu");
+        check(projectMenu.Descendants("EditableTextWidget").Any(e => (string)e.Attribute("RealText") == "@PlanName")
+            && new[] { "ExecuteEditorSave", "ExecuteEditorLoad", "ExecuteEditorReset" }.All(cmd =>
+                projectMenu.Descendants("ButtonWidget").Any(e => (string)e.Attribute("Command.Click") == cmd)),
+            "name, save, load and reset are available together in the project menu");
+        var record = workspace.Descendants().Single(e => (string)e.Attribute("Id") == "RecordingDock");
+        check(new[] { "ExecuteArmAll", "ExecuteRecordManual" }.All(cmd => record.Descendants("ButtonWidget")
+            .Single(e => (string)e.Attribute("Command.Click") == cmd).Ancestors().Any(e => (string)e.Attribute("IsVisible") == "@HasSelectedCamera")),
+            "both recording entry points require a selected camera");
         foreach (string id in new[] { "CharacterComposerDialog", "ResourcePickerDialog", "OutputDirectoryDialog" })
             check(InteractionSignature(baseline.Descendants().Single(e => (string)e.Attribute("Id") == id))
                 .SetEquals(InteractionSignature(current.Descendants().Single(e => (string)e.Attribute("Id") == id))),
@@ -498,14 +533,14 @@ internal static class GameUiLayoutContracts
                 check(doc.Descendants().Count(e => (string)e.Attribute("Id") == "EditorSidebar") == 1
                     && doc.Descendants().Count(e => (string)e.Attribute("Id") == "EditorOutliner") == 1, "independent left outliner and right properties");
                 check(!doc.Descendants().Any(e => (string)e.Attribute("Id") == "BottomDock"), "no bottom timeline or large bottom tool window");
-                foreach (string id in new[] { "EditorMenuBar", "EditorToolbar", "EditorViewportBar", "DirectorStatusBar" })
+                foreach (string id in new[] { "EditorMenuBar", "EditorToolbar", "DirectorStatusBar" })
                 {
                     XElement bar = doc.Descendants().Single(e => (string)e.Attribute("Id") == id);
                     check((string)bar.Attribute("HeightSizePolicy") == "Fixed" && Number(bar, "SuggestedHeight") >= 24 && Number(bar, "SuggestedHeight") <= 36, "compact fixed-height editor bar " + id);
                     check(IsOpaqueNativeSurface(bar), "editor bar has a fully opaque native rectangular surface " + id);
                 }
                 XElement docks = doc.Descendants().Single(e => (string)e.Attribute("Id") == "DirectorDocks");
-                check(Number(docks, "MarginTop") == 96 && Number(docks, "MarginBottom") == 24, "scene row excludes only top editor bars and bottom status");
+                check(Number(docks, "MarginTop") == 70 && Number(docks, "MarginBottom") == 24, "scene row excludes only top editor bars and bottom status");
                 XElement sidebar = doc.Descendants().Single(e => (string)e.Attribute("Id") == "EditorSidebar");
                 check((string)sidebar.Attribute("IsVisible") == "@EditorSidebarVisible" && Number(sidebar, "SuggestedWidth") == 340, "right properties has bounded native editor width");
                 XElement outliner = doc.Descendants().Single(e => (string)e.Attribute("Id") == "EditorOutliner");
@@ -580,7 +615,7 @@ internal static class GameUiLayoutContracts
             }
             foreach (XElement row in doc.Descendants("ListPanel").Where(e => (string)e.Attribute("StackLayout.LayoutMethod") == "HorizontalLeftToRight"))
                 {
-                    bool compactEditorRow = row.AncestorsAndSelf().Any(e => new[] { "EditorMenuBar", "EditorToolbar", "EditorViewportBar" }.Contains((string)e.Attribute("Id")));
+                    bool compactEditorRow = row.AncestorsAndSelf().Any(e => new[] { "EditorMenuBar", "EditorToolbar" }.Contains((string)e.Attribute("Id")));
                     check(DirectChildren(row).Where(e => e.Name == "ButtonWidget").All(e => (string)e.Attribute("WidthSizePolicy") == "StretchToParent"
                         || compactEditorRow && (string)e.Attribute("WidthSizePolicy") == "Fixed" && Number(e, "SuggestedWidth") > 0 && Number(e, "SuggestedWidth") <= 160), "equal-share buttons or explicitly bounded compact editor toolbar");
                 }

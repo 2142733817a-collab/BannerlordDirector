@@ -22,6 +22,7 @@ namespace BannerlordAnimationRender
         public void SuspendDirector(MissionScreen screen) { throw new NotSupportedException(); }
         public float[][] ReadSelectedActorMarker() { return null; }
         public bool HasPendingSceneTool { get { return false; } }
+        internal bool AwaitingGroundPlacement { get { return false; } }
         public GameDirectorGizmoTarget ReadGizmoTarget() { throw new NotSupportedException(); }
         public bool IsGizmoDragging { get { return false; } }
         public void BeginGizmoDrag(int actorId) { throw new NotSupportedException(); }

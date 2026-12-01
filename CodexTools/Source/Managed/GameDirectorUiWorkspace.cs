@@ -10,11 +10,12 @@ namespace BannerlordAnimationRender
     {
         // Property categories share the editor's right-hand inspector. Hiding
         // the sidebar or changing a category preserves every category's draft.
-        private bool _sceneWindow = true, _characterWindow, _battleWindow;
-        private bool _cameraWindow, _routeWindow, _recordingWindow;
+        private enum InspectorPage { Scene, Character, Battle, Camera, Route, Recording }
+        private InspectorPage _page = InspectorPage.Character;
         private bool _editorSidebarVisible = true, _editorObjectsTab = true;
         private bool _editorOutlinerVisible = true, _editorResourcesTab;
         private string _editorMenu = "";
+        private bool _preciseTransformOpen, _routePlanOpen;
         private bool _scenePointerHandled;
         private void MarkScenePointerHandled() { _scenePointerHandled = true; }
         internal bool ConsumeScenePointerHandled()
@@ -28,14 +29,30 @@ namespace BannerlordAnimationRender
         [DataSourceProperty] public HintViewModel EditorLoadHint { get; private set; } = EditorHint("载入当前项目名称对应的编排；地图必须一致。");
         [DataSourceProperty] public HintViewModel EditorPauseHint { get; private set; } = EditorHint("暂停场景播放；自由镜头仍可操作。");
         [DataSourceProperty] public HintViewModel EditorResumeHint { get; private set; } = EditorHint("继续播放场景。");
-        [DataSourceProperty] public HintViewModel EditorRecordHint { get; private set; } = EditorHint("启动已配置的全部录像镜头和人物路线触发计划。");
-        [DataSourceProperty] public HintViewModel EditorStopRecordHint { get; private set; } = EditorHint("停止所有录像，后台完成视频编码。");
-        [DataSourceProperty] public bool ScenePage { get { return _sceneWindow; } }
-        [DataSourceProperty] public bool CharacterPage { get { return _characterWindow; } }
-        [DataSourceProperty] public bool BattlePage { get { return _battleWindow; } }
-        [DataSourceProperty] public bool CameraPage { get { return _cameraWindow; } }
-        [DataSourceProperty] public bool RoutePage { get { return _routeWindow; } }
-        [DataSourceProperty] public bool RecordingPage { get { return _recordingWindow; } }
+        [DataSourceProperty] public bool ScenePage { get { return _page == InspectorPage.Scene; } }
+        [DataSourceProperty] public bool CharacterPage { get { return _page == InspectorPage.Character; } }
+        [DataSourceProperty] public bool BattlePage { get { return _page == InspectorPage.Battle; } }
+        [DataSourceProperty] public bool CameraPage { get { return _page == InspectorPage.Camera; } }
+        [DataSourceProperty] public bool RoutePage { get { return _page == InspectorPage.Route; } }
+        [DataSourceProperty] public bool RecordingPage { get { return _page == InspectorPage.Recording; } }
+        [DataSourceProperty] public bool HasSceneActor { get { return EditingActor() != null; } }
+        [DataSourceProperty] public bool ScenePaused { get { return _state != null && _state.TimeScale == 0; } }
+        [DataSourceProperty] public bool ScenePlaying { get { return !ScenePaused; } }
+        [DataSourceProperty] public bool UsesMissionEnvironment { get { return !IsStandaloneScenario; } }
+        [DataSourceProperty] public bool PreciseTransformOpen { get { return _preciseTransformOpen; } }
+        [DataSourceProperty] public bool RoutePlanOpen { get { return _routePlanOpen; } }
+        public void ExecuteTogglePreciseTransform()
+        {
+            _preciseTransformOpen = !_preciseTransformOpen;
+            OnPropertyChanged("PreciseTransformOpen");
+            MarkScenePointerHandled();
+        }
+        public void ExecuteToggleRoutePlan()
+        {
+            _routePlanOpen = !_routePlanOpen;
+            OnPropertyChanged("RoutePlanOpen");
+            MarkScenePointerHandled();
+        }
         [DataSourceProperty] public bool LeftDockVisible { get { return _editorOutlinerVisible; } }
         [DataSourceProperty] public bool RightDockVisible { get { return EditorSidebarVisible; } }
         [DataSourceProperty] public bool BottomDockVisible { get { return false; } }
@@ -43,11 +60,9 @@ namespace BannerlordAnimationRender
         [DataSourceProperty] public bool EditorOutlinerVisible { get { return _editorOutlinerVisible; } }
         [DataSourceProperty] public bool EditorObjectsTab { get { return _editorObjectsTab; } }
         [DataSourceProperty] public bool EditorResourcesTab { get { return _editorResourcesTab; } }
+        [DataSourceProperty] public bool CameraListInInspector { get { return !EditorOutlinerVisible || !EditorObjectsTab; } }
         [DataSourceProperty] public bool EditorInspectorTab { get { return _editorSidebarVisible; } }
         [DataSourceProperty] public bool FileMenuVisible { get { return _editorMenu == "file"; } }
-        [DataSourceProperty] public bool CreateMenuVisible { get { return _editorMenu == "create"; } }
-        [DataSourceProperty] public bool SceneMenuVisible { get { return _editorMenu == "scene"; } }
-        [DataSourceProperty] public bool CameraMenuVisible { get { return _editorMenu == "camera"; } }
         [DataSourceProperty] public bool WindowMenuVisible { get { return _editorMenu == "window"; } }
         [DataSourceProperty] public bool EditorMenuVisible { get { return _editorMenu.Length != 0; } }
         [DataSourceProperty] public MBBindingList<GameDirectorUiChoiceVM> SceneActors { get; private set; } = new MBBindingList<GameDirectorUiChoiceVM>();
@@ -66,14 +81,19 @@ namespace BannerlordAnimationRender
         [DataSourceProperty] public MBBindingList<GameDirectorUiChoiceVM> RouteTriggerControls { get; private set; } = new MBBindingList<GameDirectorUiChoiceVM>();
         [DataSourceProperty] public MBBindingList<GameDirectorFieldVM> ShotFields { get; private set; } = new MBBindingList<GameDirectorFieldVM>();
         [DataSourceProperty] public MBBindingList<GameDirectorFieldVM> RecordingFields { get; private set; } = new MBBindingList<GameDirectorFieldVM>();
-        [DataSourceProperty] public MBBindingList<GameDirectorFieldVM> TriggerFields { get; private set; } = new MBBindingList<GameDirectorFieldVM>();
+        [DataSourceProperty] public MBBindingList<GameDirectorFieldVM> CameraPathFields { get; private set; } = new MBBindingList<GameDirectorFieldVM>();
+        [DataSourceProperty] public MBBindingList<GameDirectorFieldVM> RecordingTimeField { get; private set; } = new MBBindingList<GameDirectorFieldVM>();
+        [DataSourceProperty] public MBBindingList<GameDirectorFieldVM> RecordingProximityFields { get; private set; } = new MBBindingList<GameDirectorFieldVM>();
+        [DataSourceProperty] public MBBindingList<GameDirectorFieldVM> RouteTimeField { get; private set; } = new MBBindingList<GameDirectorFieldVM>();
+        [DataSourceProperty] public MBBindingList<GameDirectorFieldVM> RouteProximityFields { get; private set; } = new MBBindingList<GameDirectorFieldVM>();
         [DataSourceProperty] public MBBindingList<GameDirectorUiChoiceVM> TriggerActorControls { get; private set; } = new MBBindingList<GameDirectorUiChoiceVM>();
-        public void ExecuteScenePage() { SwitchWorkspace("scene"); }
-        public void ExecuteCharacterPage() { SwitchWorkspace("character"); }
-        public void ExecuteBattlePage() { SwitchWorkspace("battle"); }
-        public void ExecuteCameraPage() { SwitchWorkspace("camera"); }
-        public void ExecuteRoutePage() { SwitchWorkspace("route"); }
-        public void ExecuteRecordingPage() { SwitchWorkspace("recording"); }
+        [DataSourceProperty] public MBBindingList<GameDirectorUiChoiceVM> RouteTriggerActorControls { get; private set; } = new MBBindingList<GameDirectorUiChoiceVM>();
+        public void ExecuteScenePage() { SwitchWorkspace(InspectorPage.Scene); }
+        public void ExecuteCharacterPage() { SwitchWorkspace(InspectorPage.Character); }
+        public void ExecuteBattlePage() { SwitchWorkspace(InspectorPage.Battle); }
+        public void ExecuteCameraPage() { SwitchWorkspace(InspectorPage.Camera); }
+        public void ExecuteRoutePage() { SwitchWorkspace(InspectorPage.Route); }
+        public void ExecuteRecordingPage() { SwitchWorkspace(InspectorPage.Recording); }
         // Toolbar/menu actions keep the same runtime commands as their original
         // inspector controls, and dismiss the menu before opening a modal.
         public void ExecuteEditorNewActor() { ExecuteCloseEditorMenu(); ExecuteOpenCharacterComposer(); }
@@ -84,18 +104,12 @@ namespace BannerlordAnimationRender
         public void ExecuteEditorReturn() { ExecuteCloseEditorMenu(); ExecuteClose(); }
         public void ExecuteEditorPause() { ExecuteCloseEditorMenu(); ExecutePause(); }
         public void ExecuteEditorResume() { ExecuteCloseEditorMenu(); ExecuteResume(); }
-        public void ExecuteEditorRecord() { ExecuteCloseEditorMenu(); ExecuteArmAll(); }
-        public void ExecuteEditorStopRecord() { ExecuteCloseEditorMenu(); ExecuteStopAll(); }
-        public void ExecuteEditorBrowseActions() { SwitchWorkspace("character"); OpenPicker("action", "选择人物动作"); }
-        public void ExecuteEditorBrowsePaths() { SwitchWorkspace("route"); OpenPicker("path", "选择原版路线"); }
-        private void SwitchWorkspace(string page)
+        public void ExecuteEditorReset() { ExecuteCloseEditorMenu(); ExecuteReset(); }
+        public void ExecuteEditorBrowseActions() { ExecuteCharacterPage(); OpenPicker("action", "选择人物动作"); }
+        public void ExecuteEditorBrowsePaths() { ExecuteRoutePage(); OpenPicker("path", "选择原版路线"); }
+        private void SwitchWorkspace(InspectorPage page)
         {
-            _sceneWindow = page == "scene";
-            _characterWindow = page == "character";
-            _battleWindow = page == "battle";
-            _cameraWindow = page == "camera";
-            _routeWindow = page == "route";
-            _recordingWindow = page == "recording";
+            _page = page;
             SelectEditorTab("inspector");
         }
         public void ExecuteToggleSidebar()
@@ -125,9 +139,6 @@ namespace BannerlordAnimationRender
             NotifyWorkspaceWindows();
         }
         public void ExecuteFileMenu() { ToggleEditorMenu("file"); }
-        public void ExecuteCreateMenu() { ToggleEditorMenu("create"); }
-        public void ExecuteSceneMenu() { ToggleEditorMenu("scene"); }
-        public void ExecuteCameraMenu() { ToggleEditorMenu("camera"); }
         public void ExecuteWindowMenu() { ToggleEditorMenu("window"); }
         private void ToggleEditorMenu(string menu)
         {
@@ -143,12 +154,10 @@ namespace BannerlordAnimationRender
         private void NotifyEditorMenu()
         {
             MarkScenePointerHandled();
-            foreach (string property in new[] { "FileMenuVisible", "CreateMenuVisible", "SceneMenuVisible", "CameraMenuVisible", "WindowMenuVisible", "EditorMenuVisible" }) OnPropertyChanged(property);
+            foreach (string property in new[] { "FileMenuVisible", "WindowMenuVisible", "EditorMenuVisible" }) OnPropertyChanged(property);
         }
         public void ExecuteRestoreWindows()
         {
-            _sceneWindow = true;
-            _characterWindow = _battleWindow = _cameraWindow = _routeWindow = _recordingWindow = false;
             _editorSidebarVisible = _editorOutlinerVisible = true;
             SelectEditorTab("objects");
         }
@@ -156,7 +165,7 @@ namespace BannerlordAnimationRender
         {
             MarkScenePointerHandled();
             OnPropertyChanged("RoutePointCount"); OnPropertyChanged("RouteDrawingHint");
-            foreach (string property in new[] { "ScenePage", "CharacterPage", "BattlePage", "CameraPage", "RoutePage", "RecordingPage", "LeftDockVisible", "RightDockVisible", "BottomDockVisible", "EditorSidebarVisible", "EditorOutlinerVisible", "EditorObjectsTab", "EditorResourcesTab", "EditorInspectorTab" }) OnPropertyChanged(property);
+            foreach (string property in new[] { "ScenePage", "CharacterPage", "BattlePage", "CameraPage", "RoutePage", "RecordingPage", "LeftDockVisible", "RightDockVisible", "BottomDockVisible", "EditorSidebarVisible", "EditorOutlinerVisible", "EditorObjectsTab", "EditorResourcesTab", "EditorInspectorTab", "CameraListInInspector" }) OnPropertyChanged(property);
         }
         private string _actorListSignature;
         private int _workspaceSceneActorId;
@@ -188,7 +197,7 @@ namespace BannerlordAnimationRender
                 OnPropertyChanged("SelectedSceneActorSummary");
                 // A new world click also reopens the selected actor inspector when
                 // the same actor was already selected. Camera drafts do not alter this revision.
-                if (sceneActorId > 0 && actors.Any(a => a.Id == sceneActorId)) SwitchWorkspace("character");
+                if (sceneActorId > 0 && actors.Any(a => a.Id == sceneActorId)) ShowSelectedActor();
             }
             string signature = _actorId + ":" + string.Join("|", actors.Select(a => a.Id + ":" + a.CharacterId + ":" + a.Name));
             if (signature == _actorListSignature) return;
@@ -199,23 +208,31 @@ namespace BannerlordAnimationRender
                 int id = actor.Id;
                 SceneActors.Add(new GameDirectorUiChoiceVM(ActorName(actor), () => {
                     SelectActor(id); Send(new GameDirectorCommand { Op = "select_actor", ActorId = id });
-                    SwitchWorkspace("character");
+                    ShowSelectedActor();
                 }, "人物 " + id) { IsSelected = id == _actorId });
             }
+        }
+        private void ShowSelectedActor()
+        {
+            // Picking the subject is part of editing a route or a follow camera.
+            if (EditorSidebarVisible && (RoutePage || CameraPage && CameraUsesActor)) return;
+            ExecuteCharacterPage();
         }
         private void AddWorkspaceControl(string kind, GameDirectorUiChoiceVM control)
         {
             if (kind == "actor" || kind == "action") ActorControls.Add(control);
-            if (kind == "action" || kind == "path" || kind == "route_mode" || kind == "trigger_actor") RouteControls.Add(control);
+            if (kind == "actor" || kind == "action" || kind == "path" || kind == "route_mode") RouteControls.Add(control);
             if (kind == "camera") CameraControls.Add(control);
             if (kind == "sound") AudioControls.Add(control);
             if (kind == "trigger_actor") TriggerActorControls.Add(control);
+            if (kind == "route_trigger_actor") RouteTriggerActorControls.Add(control);
             if (kind.StartsWith("battle_", StringComparison.Ordinal)) BattleResourceControls.Add(control);
         }
         private void ClearWorkspaceControls()
         {
-            ActorControls.Clear(); RouteControls.Clear(); CameraControls.Clear(); BattleResourceControls.Clear(); AudioControls.Clear(); TriggerActorControls.Clear();
+            ActorControls.Clear(); RouteControls.Clear(); CameraControls.Clear(); BattleResourceControls.Clear(); AudioControls.Clear(); TriggerActorControls.Clear(); RouteTriggerActorControls.Clear();
             RefreshSceneActorList();
+            OnPropertyChanged("HasSceneActor");
         }
         private void AddStudioControl(string page, GameDirectorUiChoiceVM control)
         {
@@ -228,9 +245,16 @@ namespace BannerlordAnimationRender
         }
         private void InitializeWorkspaceFields()
         {
-            foreach (string key in new[] { "name", "position", "target", "fov", "path_seconds" }) ShotFields.Add(_studioFields[key]);
-            foreach (string key in new[] { "resolution", "fps", "duration", "delay", "radius", "center" }) RecordingFields.Add(_studioFields[key]);
-            foreach (string key in new[] { "delay", "radius", "center" }) TriggerFields.Add(_studioFields[key]);
+            foreach (string key in new[] { "name", "fov", "position", "target" }) ShotFields.Add(_studioFields[key]);
+            CameraPathFields.Add(_studioFields["path_seconds"]);
+            foreach (string key in new[] { "resolution", "fps", "duration" }) RecordingFields.Add(_studioFields[key]);
+            RecordingTimeField.Add(_studioFields["delay"]);
+            RouteTimeField.Add(_studioFields["route_delay"]);
+            foreach (string key in new[] { "radius", "center" })
+            {
+                RecordingProximityFields.Add(_studioFields[key]);
+                RouteProximityFields.Add(_studioFields["route_" + key]);
+            }
         }
     }
 }

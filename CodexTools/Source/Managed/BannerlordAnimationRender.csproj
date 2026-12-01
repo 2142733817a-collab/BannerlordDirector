@@ -12,7 +12,7 @@
 
     <RootNamespace>BannerlordAnimationRender</RootNamespace>
 
-    <Version>0.8.11</Version>
+    <Version>0.8.12</Version>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
 

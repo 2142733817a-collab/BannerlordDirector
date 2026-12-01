@@ -32,5 +32,5 @@ foreach ($id in $hatchet[0].missing_singleplayer_pieces) {
     Check ($mpPieces.SelectNodes("//*[@id='$id']").Count -eq 1) ('Missing dependency is provided only by the multiplayer piece XML: ' + $id)
 }
 Check ($templates.SelectNodes("/CraftingTemplates/CraftingTemplate[@id='OneHandedAxe']").Count -eq 1) 'Shared weapon template exists; missing multiplayer pieces explain the failed native design lookup'
-[ordered]@{result='passed';checks_passed=$checks.Count;checks=$checks.ToArray();affected_multiplayer_weapon_count=$affected.Count;failure_fixture=$hatchet[0];game_started=$false;native_called=$false;actual_scene_entry_verified=$false} | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $taskTools 'Reports\standalone-resource-scope-v0.8.11.json') -Encoding UTF8
+[ordered]@{result='passed';checks_passed=$checks.Count;checks=$checks.ToArray();affected_multiplayer_weapon_count=$affected.Count;failure_fixture=$hatchet[0];game_started=$false;native_called=$false;actual_scene_entry_verified=$false} | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $taskTools 'Reports\standalone-resource-scope-v0.8.12.json') -Encoding UTF8
 Write-Output "Standalone resource scope: $($checks.Count) checks; $($affected.Count) incompatible multiplayer weapon records identified in actual Native XML; no game execution."

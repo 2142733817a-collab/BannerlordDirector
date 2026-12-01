@@ -11,7 +11,19 @@ namespace BannerlordAnimationRender
         private int _transformActorId;
         private bool _rotateActorTool;
         private long _transformRevision;
-        public bool HasPendingSceneTool { get { if (_pendingPlacement != null || _battlePlacement != null || _transformActorId > 0) return true; lock (_gate) { foreach (var c in _commands) if (c.Op == "spawn_actor" || c.Op == "studio_placement" || c.Op == "begin_move_actor" || c.Op == "begin_rotate_actor") return true; } return false; } }
+        internal bool AwaitingGroundPlacement { get { return _pendingPlacement != null || _battlePlacement != null; } }
+        private GameDirectorSceneTool ActiveSceneTool
+        {
+            get
+            {
+                if (_pendingPlacement != null) return GameDirectorSceneTool.PlaceActor;
+                if (_battlePlacement == "attack") return GameDirectorSceneTool.DeployAttacker;
+                if (_battlePlacement == "defend") return GameDirectorSceneTool.DeployDefender;
+                if (_transformActorId > 0) return _rotateActorTool ? GameDirectorSceneTool.RotateActor : GameDirectorSceneTool.MoveActor;
+                return GameDirectorSceneTool.Select;
+            }
+        }
+        public bool HasPendingSceneTool { get { if (ActiveSceneTool != GameDirectorSceneTool.Select) return true; lock (_gate) { foreach (var c in _commands) if (c.Op == "spawn_actor" || c.Op == "studio_placement" || c.Op == "begin_move_actor" || c.Op == "begin_rotate_actor") return true; } return false; } }
         public float[][] ReadSelectedActorMarker()
         {
             AssertThread(); Actor actor;

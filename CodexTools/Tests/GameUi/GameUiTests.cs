@@ -287,7 +287,9 @@ internal static class GameUiTests
                 var template = node.Ancestors("ItemTemplate").FirstOrDefault();
                 if(template != null) {
                     string source = (string)template.Parent.Attribute("DataSource");
-                    context = source == "{GizmoOverlay}" ? typeof(GameDirectorGizmoItemVM) : new[] { "{RouteOverlay}", "{CameraHelpers}", "{PreviewBars}", "{SelectedActorOverlay}" }.Contains(source) ? typeof(GameDirectorRouteOverlayVM) : source == "{Steps}" ? typeof(GameDirectorUiStepVM) : new[]{"{SceneFields}","{BattleFields}","{CameraFields}","{ShotFields}","{RecordingFields}","{TriggerFields}"}.Contains(source) ? typeof(GameDirectorFieldVM) : typeof(GameDirectorUiChoiceVM);
+                    var list = context.GetProperty(source.Trim('{', '}'));
+                    Check(list != null && list.PropertyType.IsGenericType, "item template binds a typed list " + source);
+                    context = list.PropertyType.GetGenericArguments().Single();
                 }
                 Type datasourceOwner = context;
                 if ((string)node.Attribute("DataSource") == "{CharacterPreview}") context = typeof(TaleWorlds.Core.ViewModelCollection.CharacterViewModel);
@@ -336,13 +338,15 @@ internal static class GameUiTests
         int gizmoAt = missionView.IndexOf("bool gizmoConsumed = HandleGizmoInput(", StringComparison.Ordinal);
         int groundClickAt = missionView.IndexOf("_runtime.TryGroundClick(MissionScreen, mouse)", StringComparison.Ordinal);
         Check(uiTickAt >= 0 && consumeAt > uiTickAt && gizmoAt > consumeAt && sceneGate.Index > gizmoAt && groundClickAt > sceneGate.Index
-            && new[] { "inputFree", "inScene", "!rightDown", "!dismissedMenu", "!scenePointerHandled", "!gizmoConsumed", "!GizmoInputCaptured" }.All(sceneGuards.Contains),
+            && new[] { "leftPressed", "inputFree", "insideScene", "!rightDown", "!scenePointerHandled", "!gizmoConsumed", "!GizmoInputCaptured" }.All(sceneGuards.Contains)
+            && missionView.Contains("bool inputFree = !viewportBlocked && !editingText && !overUi")
+            && missionView.Contains("bool viewportBlocked = modal || _vm.EditorMenuVisible || dismissedMenu || _runtime.IsStudioCameraPreviewActive"),
             "scene LMB handles current UI transition and gizmo capture first, then gates placement and picking on every blocker");
         Check(missionView.Contains("&& IsInsideSceneViewport(mouse)") && missionView.Contains("_cameraDragging = !GizmoInputCaptured &&"),
             "native scene viewport bounds own new captures and active gizmo capture excludes free-camera movement");
-        Check(missionView.Contains("CaptureCamera(_cameraDragging, rightDown, modal, editingText, insideScene, overUi)")
-            && !missionView.Contains("CaptureCamera(_cameraDragging, rightDown, modal, editingText, insideScene, overUi, scenePointerHandled)"),
-            "one-shot LMB suppression does not block right-button camera capture");
+        Check(missionView.Contains("bool rightPressed = RawInput.IsKeyPressed(InputKey.RightMouseButton)")
+            && missionView.Contains("CaptureCamera(_cameraDragging, rightDown, rightPressed, viewportBlocked, editingText, insideScene, overUi)"),
+            "camera gesture begins on a fresh RMB press and honors menu and preview ownership");
         string screen=File.ReadAllText(Path.Combine(sourceRoot,"Source","Managed","GameDirectorScreen.cs"));
         Check(!screen.Contains("ScreenManager.PushScreen(") && !screen.Contains("ScreenManager.PopScreen(") && screen.Contains("_host.AddLayer(_layer)") && screen.Contains("_host.RemoveLayer(layer)"),"scene picker owns only a modal layer and preserves original main-menu screen");
         Check(screen.Contains("Close(); GameDirectorEntry.StartStandaloneScene(options);") && screen.Contains("ScreenManager.TopScreen != _host"),"scene enter releases own modal before loading and checks active host ownership");
@@ -372,13 +376,16 @@ internal static class GameUiTests
         Check(vm.BattleFields.First(f => f.Label.StartsWith("防守方位置")).Value == "25,25,3", "unchanged published position cannot clobber local draft");
         vm.ExecuteDrawRoute(); vm.AddGroundPoint(new float[] {1,2,3}); vm.AddGroundPoint(new float[] {4,5,3}); vm.FinishDrawing(); vm.ExecuteAddWalkingStep(); vm.ExecuteArmRoute();
         Check(session.Last.Op == "studio_route_prepare" && session.Last.ActorId == 1 && GameDirectorProjectStorage.Deserialize<GameDirectorCameraDefinition>(session.Last.StudioPayload).Trigger == "proximity", "route trigger and route snapshot validate atomically in one command");
-        vm.ExecuteArmAll(); Check(session.Last.Op == "studio_arm_all", "common epoch start is one runtime command"); vm.ExecuteStopAll(); Check(session.Last.Op == "studio_stop_all", "all-camera finish is explicit");
+        before = session.Commands.Count; vm.ExecuteArmAll(); vm.ExecuteRecordManual();
+        Check(session.Commands.Count == before && vm.NoStudioCameras && !vm.HasSelectedCamera, "empty recording target cannot dispatch an ID zero command");
         session.State.CameraPayload = GameDirectorProjectStorage.Serialize(new[] {
             new GameDirectorCameraDefinition { Id = 7, Name = "镜头甲", ActorId = 1 },
             new GameDirectorCameraDefinition { Id = 9, Name = "镜头乙", ActorId = 2 } });
         vm.Tick(.5f); vm.ExecuteObjectsTab(); before = session.Commands.Count; vm.StudioCameras[0].ExecuteSelect();
         Check(vm.CameraPage && vm.EditorInspectorTab && vm.EditorObjectsTab && vm.LeftDockVisible && session.Commands.Count == before,
             "camera selected from object outliner opens camera inspector and preserves the visible outliner without mission mutation");
+        vm.ExecuteArmAll(); Check(session.Last.Op == "studio_arm_all" && session.Last.CameraId == 7, "plan starts only the selected camera");
+        vm.ExecuteStopAll(); Check(session.Last.Op == "studio_stop_all", "recording can be stopped");
         vm.ExecuteRemoveCamera(); Check(session.Last.CameraId == 7 && session.Last.Op == "studio_camera_remove", "camera selection routes exact ID");
         vm.ExecuteRecordingPage(); before = session.Commands.Count; vm.StudioCameras[1].ExecuteSelect();
         Check(vm.RecordingPage && !vm.CameraPage && vm.EditorInspectorTab && session.Commands.Count == before,
@@ -400,9 +407,9 @@ internal static class GameUiTests
         var session = new Session(); session.State.SelectedActorId = 0; var vm = new GameDirectorUiVM(session, null);
         Func<int> selected = () => new[] { vm.ScenePage, vm.CharacterPage, vm.BattlePage, vm.CameraPage, vm.RoutePage, vm.RecordingPage }.Count(x => x);
         Func<int> tabs = () => new[] { vm.EditorObjectsTab, vm.EditorResourcesTab }.Count(x => x);
-        Func<int> menus = () => new[] { vm.FileMenuVisible, vm.CreateMenuVisible, vm.SceneMenuVisible, vm.CameraMenuVisible, vm.WindowMenuVisible }.Count(x => x);
-        Check(selected() == 1 && vm.ScenePage && vm.EditorObjectsTab && tabs() == 1 && vm.EditorInspectorTab && vm.EditorSidebarVisible,
-            "editor opens object outliner alongside one environment inspector category");
+        Func<int> menus = () => new[] { vm.FileMenuVisible, vm.WindowMenuVisible }.Count(x => x);
+        Check(selected() == 1 && vm.CharacterPage && vm.EditorObjectsTab && tabs() == 1 && vm.EditorInspectorTab && vm.EditorSidebarVisible,
+            "editor opens object outliner alongside the character inspector ready for actor placement");
         Check(vm.LeftDockVisible && !vm.BottomDockVisible && vm.RightDockVisible, "editor shows independent left outliner and right properties beside the scene");
         vm.ExecuteAddStationaryStep(); int commands = session.Commands.Count;
         Action[] categories = { vm.ExecuteCharacterPage, vm.ExecuteBattlePage, vm.ExecuteCameraPage, vm.ExecuteRoutePage, vm.ExecuteRecordingPage, vm.ExecuteScenePage };
@@ -422,7 +429,7 @@ internal static class GameUiTests
         vm.ExecuteToggleSidebar(); vm.ExecuteObjectsTab();
         Check(vm.LeftDockVisible && vm.EditorObjectsTab && !vm.RightDockVisible, "switching left content does not reopen deliberately hidden properties");
         vm.ExecuteInspectorTab(); Check(vm.RightDockVisible && vm.CharacterPage && vm.EditorObjectsTab, "reopening properties restores its category beside the object list");
-        Action[] menuActions = { vm.ExecuteFileMenu, vm.ExecuteCreateMenu, vm.ExecuteSceneMenu, vm.ExecuteCameraMenu, vm.ExecuteWindowMenu };
+        Action[] menuActions = { vm.ExecuteFileMenu, vm.ExecuteWindowMenu };
         foreach (Action menu in menuActions)
         {
             menu(); Check(menus() == 1 && vm.EditorMenuVisible, "only requested top dropdown opens");
@@ -433,18 +440,27 @@ internal static class GameUiTests
         vm.ExecuteFileMenu(); vm.ExecuteToggleSidebar();
         Check(!vm.EditorSidebarVisible && !vm.RightDockVisible && vm.LeftDockVisible && menus() == 0, "hiding properties releases right layout while preserving the left outliner");
         vm.ExecuteWindowMenu(); vm.ExecuteRestoreWindows();
-        Check(vm.EditorSidebarVisible && vm.EditorObjectsTab && vm.LeftDockVisible && selected() == 1 && vm.ScenePage && menus() == 0,
-            "restore resets both editor columns to objects/environment without resetting drafts");
+        Check(vm.EditorSidebarVisible && vm.EditorObjectsTab && vm.LeftDockVisible && selected() == 1 && vm.CharacterPage && menus() == 0,
+            "restoring layout preserves the active task and its draft");
         Check(vm.SceneActors.Count == session.State.Actors.Length, "scene actor outliner publishes all current actors");
         session.State.SelectedActorId = 1; session.State.SelectedActorRevision++;
         vm.Tick(.5f); vm.ExecuteRoutePage(); vm.ExecuteToggleSidebar();
         session.State.SelectedActorRevision++; vm.Tick(.5f);
         Check(vm.CharacterPage && vm.EditorInspectorTab && vm.EditorSidebarVisible && vm.SelectedSceneActorSummary.Contains("人物甲"), "reselecting the same actor reopens inspector and shows its identity");
+        vm.ExecuteRoutePage(); session.State.SelectedActorRevision++; vm.Tick(.5f);
+        Check(vm.RoutePage && vm.HasSceneActor, "picking the subject keeps the active route in view");
+        vm.ExecuteToggleRoutePlan(); vm.ExecuteCharacterPage(); vm.ExecuteTogglePreciseTransform();
+        vm.ExecuteRestoreWindows(); vm.ExecuteRoutePage();
+        Check(vm.RoutePlanOpen && vm.PreciseTransformOpen && vm.Steps.Count == 1, "navigation preserves expanded settings and route edits");
+        session.State.TimeScale = 0; vm.Tick(.5f);
+        Check(vm.ScenePaused && !vm.ScenePlaying, "paused scene offers resume");
+        session.State.TimeScale = 1; vm.Tick(.5f);
+        Check(!vm.ScenePaused && vm.ScenePlaying, "playing scene offers pause");
         vm.ExecuteCameraPage(); vm.Tick(.5f);
         Check(vm.CameraPage, "unchanged actor selection does not steal focus from the camera inspector");
         Check(vm.ActorControls.Count == 2 && vm.RouteControls.Count == 4 && vm.CameraControls.Count == 1 && vm.AudioControls.Count == 1,
             "resource selectors belong to appropriate inspectors");
-        Check(vm.ShotFields.Count == 5 && vm.RecordingFields.Count == 6 && vm.ShotFields.Intersect(vm.RecordingFields).Count() == 0,
+        Check(vm.ShotFields.Count == 4 && vm.CameraPathFields.Count == 1 && vm.RecordingFields.Count == 3 && vm.ShotFields.Intersect(vm.RecordingFields).Count() == 0,
             "camera transform and recording settings are separated");
         vm.ExecuteOpenCharacterComposer(); Check(vm.CharacterComposerVisible && vm.WorkspaceVisible && !vm.WorkspaceEnabled && vm.CharacterTemplateStep, "character setup preserves the workspace behind a blocking template dialog");
         vm.ExecuteCharacterAppearanceStep(); Check(vm.CharacterAppearanceStep && !vm.CharacterTemplateStep && !vm.CharacterEquipmentStep, "dedicated appearance stage");
@@ -475,8 +491,6 @@ internal static class GameUiTests
         fromMenu(vm.ExecuteEditorLoad); Check(session.Last.Op == "load_plan" && session.Last.PlanName == "editor_project", "editor load preserves project payload");
         fromMenu(vm.ExecuteEditorPause); Check(session.Last.Op == "set_time_scale" && session.Last.TimeScale == 0, "editor pause uses owned mission clock");
         fromMenu(vm.ExecuteEditorResume); Check(session.Commands[session.Commands.Count - 2].Op == "resume_director" && session.Last.Op == "set_time_scale" && session.Last.TimeScale == 1, "editor resume preserves director recovery then clock command");
-        fromMenu(vm.ExecuteEditorRecord); Check(session.Last.Op == "studio_arm_all", "editor record arms original camera and route plans");
-        fromMenu(vm.ExecuteEditorStopRecord); Check(session.Last.Op == "studio_stop_all", "editor stop forwards original studio stop");
         fromMenu(vm.ExecuteEditorBrowseActions); Check(vm.CharacterPage && vm.EditorInspectorTab && vm.PickerVisible && session.LastKind == "action", "editor action library opens character inspector and original resource picker");
         vm.ExecuteClosePicker(); fromMenu(vm.ExecuteEditorBrowsePaths); Check(vm.RoutePage && vm.EditorInspectorTab && vm.PickerVisible && session.LastKind == "path", "editor path library opens route inspector and original resource picker");
         vm.ExecuteClosePicker(); int before = session.Commands.Count;
@@ -560,7 +574,7 @@ internal static class GameUiTests
             Check(session.Commands.Count == before, name + " changes only UI state without mission commands");
         };
         changed(vm.ExecuteFileMenu, "opening menu");
-        changed(vm.ExecuteSceneMenu, "switching menu");
+        changed(vm.ExecuteWindowMenu, "switching menu");
         changed(vm.ExecuteCloseEditorMenu, "closing menu");
         vm.ExecuteCloseEditorMenu(); Check(!vm.ConsumeScenePointerHandled(), "closing an already closed menu does not suppress another click");
         changed(vm.ExecuteToggleSidebar, "hiding sidebar");

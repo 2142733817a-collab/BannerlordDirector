@@ -101,7 +101,7 @@ namespace BannerlordAnimationRender
             }
             if (draft != null && draft.ActorId != 0 && !savedIds.Contains(draft.ActorId)) throw new ArgumentException("计划草稿引用的人物不存在。 ");
             var cameras = plan.Cameras ?? new GameDirectorCameraDefinition[0];
-            if (cameras.Length > 8 || cameras.Any(c => c == null) || cameras.Sum(c => (long)c.Width * c.Height) > 8294400) throw new ArgumentException("计划镜头数量或总分辨率超限。");
+            if (cameras.Length > 8 || cameras.Any(c => c == null)) throw new ArgumentException("计划镜头无效，最多可保存 8 个镜头。");
             foreach (var camera in cameras) { camera.Validate(); if ((camera.ActorId != 0 && !savedIds.Contains(camera.ActorId)) || (camera.TriggerActorId != 0 && !savedIds.Contains(camera.TriggerActorId))) throw new ArgumentException("计划镜头引用人物不存在。"); }
             var triggers = plan.RouteTriggers ?? new SavedRouteTrigger[0];
             if (triggers.Length > 64) throw new ArgumentException("计划触发路线数量超限。");
@@ -121,7 +121,7 @@ namespace BannerlordAnimationRender
             catch { stagedBank?.Dispose(); foreach (Actor actor in staged) RemoveActor(actor); throw; }
             foreach (Actor actor in previous) RemoveActor(actor);
             try { _cameraBank?.Dispose(); } catch (Exception error) { SubModule.Log("Previous camera plan cleanup failed: " + error); }
-            _cameraBank = stagedBank; _armedRoutes.Clear(); _armedRoutes.AddRange(stagedTriggers); _studioClock.Stop();
+            _cameraBank = stagedBank; _lastCreatedCameraId = 0; _armedRoutes.Clear(); _armedRoutes.AddRange(stagedTriggers); _studioClock.Stop();
             if (draft != null) { int mapped; if (ids.TryGetValue(draft.ActorId, out mapped)) draft.ActorId = mapped; _selectedActorId = draft.ActorId; }
             _draft = draft; _draftRevision = Guid.NewGuid().ToString("N"); _status = "已恢复计划人物和路线草稿；点击播放开始执行。";
         }

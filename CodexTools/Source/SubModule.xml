@@ -2,7 +2,7 @@
 <Module>
   <Name value="Bannerlord Director" />
   <Id value="BannerlordAnimationRender" />
-  <Version value="v0.8.11" />
+  <Version value="v0.8.12" />
   <SingleplayerModule value="true" />
   <MultiplayerModule value="false" />
   <DependedModules>

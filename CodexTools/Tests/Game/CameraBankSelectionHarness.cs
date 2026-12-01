@@ -42,6 +42,13 @@ internal static class CameraBankSelectionHarness
                 // Configured cameras no longer allocate simultaneous rendering targets.
                 for (int i=0;i<6;i++) bank.Add(new GameDirectorCameraDefinition { Name = "4K-"+i, Width=3840,Height=2160 });
                 Check(bank.Definitions.Length == 8, "Eight saved 4K cameras are permitted because only one records at a time");
+                bank.Remove(first);
+                var ids = bank.Definitions.Select(x => x.Id).ToArray();
+                string nextFolder = Path.Combine(root, "next"); Directory.CreateDirectory(nextFolder);
+                bank.SetOutputDirectory(nextFolder);
+                Check(bank.OutputRoot == nextFolder && ids.SequenceEqual(bank.Definitions.Select(x => x.Id)), "changing the capture folder preserves sparse camera IDs");
+                bank.StartSelected(second);
+                Check(bank.ActiveCameraId == second && Directory.GetDirectories(nextFolder).Length == 1, "next recording uses the selected camera and new folder");
             }
             CaptureLifecycle(root, helper);
             foreach (double screenAspect in new[] { 4.0 / 3, 16.0 / 9, 21.0 / 9, 9.0 / 16 })

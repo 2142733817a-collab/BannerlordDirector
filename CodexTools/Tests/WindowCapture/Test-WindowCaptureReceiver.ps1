@@ -2,7 +2,7 @@ param()
 $ErrorActionPreference = 'Stop'
 $taskTools = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $build = Join-Path $taskTools 'Build\WindowCaptureReceiverTests'
-$report = Join-Path $taskTools 'Reports\RecordingQuality-v0.8.11\receiver-tests.txt'
+$report = Join-Path $taskTools 'Reports\RecordingQuality-v0.8.12\receiver-tests.txt'
 [IO.Directory]::CreateDirectory($build) | Out-Null
 [IO.Directory]::CreateDirectory((Split-Path $report)) | Out-Null
 $dotnet = (Get-Command dotnet -ErrorAction Stop).Source

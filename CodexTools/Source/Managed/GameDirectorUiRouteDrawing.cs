@@ -43,8 +43,8 @@ namespace BannerlordAnimationRender
         [DataSourceProperty] public int RoutePointCount { get { return DrawingPoints.Count; } }
         [DataSourceProperty] public string RouteDrawingHint
         {
-            get { return DrawingRoute ? (_drawingCameraRoute ? "镜头路线 · " : "人物路线 · ") + "已放置 " + DrawingPoints.Count + " / 64 个点 · 左键连续加点 · 右键移动镜头 · Enter 完成 · Backspace 撤销 · Esc 取消"
-                : "路线点 " + DrawingPoints.Count + " / 64 · 新建或续画路线，按顺序设置人物行走与动作片段。"; }
+            get { return DrawingRoute ? (_drawingCameraRoute ? "镜头路线 " : "人物路线 ") + DrawingPoints.Count + "/64 · 左键加点 · Ctrl+Z 或 Backspace 撤点 · Enter 完成 · Esc 取消"
+                : (ShowingCameraRoute ? "镜头路线 " : "人物路线 ") + DrawingPoints.Count + "/64 个点"; }
         }
         public void ExecuteDrawRoute() { BeginRouteDrawing(false, false); }
         public void ExecuteContinueRoute() { BeginRouteDrawing(true, false); }
@@ -59,7 +59,7 @@ namespace BannerlordAnimationRender
             _beforeDrawingPoints = DrawingPoints.Select(p => (float[])p.Clone()).ToArray(); _beforeDrawingPath = Id("path");
             _beforeDrawingPathName = Name("path", "点画地面路线");
             if (!append) DrawingPoints.Clear();
-            if (!cameraRoute) { _ids["path"] = ""; _names.Remove("path"); } _drawingRoute = true;
+            if (!cameraRoute) { _ids["path"] = ""; _names.Remove("path"); }
             RefreshControls(); NotifyRouteDrawing(); Status = RouteDrawingHint;
         }
         public void AddGroundPoint(float[] point)
@@ -95,7 +95,7 @@ namespace BannerlordAnimationRender
             RefreshControls(); NotifyRouteDrawing(); Status = "已取消本次画线，恢复之前的路线。";
         }
         private void NotifyRouteDrawing()
-        { OnPropertyChanged("DrawingRoute"); OnPropertyChanged("RoutePointCount"); OnPropertyChanged("RouteDrawingHint"); OnPropertyChanged("CameraRouteSummary"); }
+        { OnPropertyChanged("DrawingRoute"); OnPropertyChanged("RoutePointCount"); OnPropertyChanged("RouteDrawingHint"); OnPropertyChanged("CameraRouteSummary"); NotifySceneTool(); }
         private static bool ValidRoutePoint(float[] p)
         { return p != null && p.Length == 3 && p.All(v => !float.IsNaN(v) && !float.IsInfinity(v) && Math.Abs(v) <= 1000000); }
         public void ClearRouteOverlay() { RouteOverlay.Clear(); }

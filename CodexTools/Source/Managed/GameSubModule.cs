@@ -9,7 +9,7 @@ namespace BannerlordAnimationRender
 {
     public sealed class SubModule : MBSubModuleBase
     {
-        internal const string Version = "0.8.11";
+        internal const string Version = "0.8.12";
         private static readonly object LogLock = new object();
         internal static bool IsClientHost { get; private set; }
 
