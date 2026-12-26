@@ -129,13 +129,102 @@ try {
     Assert-Lifecycle (@($sceneCalls | Where-Object { $_.Operand.Name -match 'AddTeamAI|set_MissionTeamAIType|SpawnAgent|SetControlledByAI' -or $_.Operand.DeclaringType.Name -like 'TeamAI*' }).Count -eq 0) 'Early scene initialization does not attach combat AI or spawn actors'
     Assert-Lifecycle (@($sceneCalls | Where-Object { $_.Operand.Name -in @('get_IsBattle','get_IsSiege') }).Count -eq 0) 'Team prerequisite covers peaceful, field-battle and siege scenes'
     $reuseCall = Single-Call $ensureBattle $logic.FullName 'EnsureSceneTeams'
-    $aiCalls = @(Method-Calls $ensureBattle | Where-Object { $_.Operand.Name -eq 'AddTeamAI' })
-    Assert-Lifecycle ($aiCalls.Count -eq 4 -and @($aiCalls | Where-Object Offset -lt $reuseCall.Offset).Count -eq 0) 'Both field and siege AI branches run only after shared team setup'
+    $constructors = @(Method-Calls $ensureBattle | Where-Object { $_.Operand.DeclaringType.Name -in @('TeamAIGeneral','TeamAISiegeAttacker','TeamAISiegeDefender') -and $_.Operand.Name -eq '.ctor' })
+    Assert-Lifecycle ($constructors.Count -eq 4 -and @($constructors | Where-Object Offset -lt $reuseCall.Offset).Count -eq 0) 'Both field and siege AI branches run only after shared team setup'
+    $tactics = Find-Type $managed 'BannerlordAnimationRender.GameDirectorTeamTactics'
+    $aiCalls = @(Method-Calls $ensureBattle | Where-Object { $_.Operand.DeclaringType.FullName -eq $tactics.FullName -and $_.Operand.Name -eq '.ctor' })
+    Assert-Lifecycle ($aiCalls.Count -eq 2 -and @($aiCalls | Where-Object Offset -lt $reuseCall.Offset).Count -eq 0) 'Both director sides get their own preconfigured AI'
+    $aiName = 'TaleWorlds.MountAndBlade.TeamAIComponent'
+    $nativeAI = Find-Type $game $aiName
+    $nativeTeam = Find-Type $game 'TaleWorlds.MountAndBlade.Team'
+    $nativeAttach = Find-Method $nativeTeam 'AddTeamAI'
+    $null = Single-Call $nativeAttach $aiName 'ResetTactic'
+    $null = Single-Call (Find-Method $nativeAI 'ResetTactic') $aiName 'MakeDecision'
+    $null = Single-Call (Find-Method $nativeAI 'Tick') $aiName 'MakeDecision'
+    $null = Single-Call (Find-Method $nativeAI 'MakeDecision') 'TaleWorlds.Core.Extensions' 'MaxBy'
+    Assert-Lifecycle ($true) 'Installed game enters MaxBy on both the attachment and the ordinary AI decision path'
+    $create = Find-Method $tactics '.ctor'
+    $stop = Single-Call $create 'TaleWorlds.MountAndBlade.TacticStop' '.ctor'
+    $seed = Single-Call $create $aiName 'AddTacticOption'
+    $attach = Single-Call $create $nativeTeam.FullName 'AddTeamAI'
+    Assert-Lifecycle ($stop.Offset -lt $seed.Offset -and $seed.Offset -lt $attach.Offset -and $attach.Previous.OpCode.Code.ToString() -eq 'Ldc_I4_1') 'Supply a native hold tactic before attachment and keep formations manual'
+    $choose = Find-Method $tactics 'Select'
+    $addChoice = Single-Call $choose $aiName 'AddTacticOption'
+    $removeChoice = Single-Call $choose $aiName 'RemoveTacticOption'
+    $reset = Single-Call $choose $aiName 'ResetTactic'
+    Assert-Lifecycle ($addChoice.Offset -lt $removeChoice.Offset -and $removeChoice.Offset -lt $reset.Offset -and $reset.Previous.OpCode.Code.ToString() -eq 'Ldc_I4_0') 'Add a replacement before removing the previous tactic and invalidate stale selection'
+    $tacticCalls = @(foreach ($method in @($logic.Methods) + @($tactics.Methods)) { if ($method.HasBody) { Method-Calls $method } })
+    Assert-Lifecycle (@($tacticCalls | Where-Object { $_.Operand.Name -eq 'ClearTacticOptions' }).Count -eq 0) 'No director transition clears a live team tactic list'
+    Assert-Lifecycle (@($tacticCalls | Where-Object { $_.Operand.Name -eq 'AddTeamAI' }).Count -eq 1) 'No unseeded AI attachment outside the guarded constructor'
+    foreach ($name in @('StopBattle','ClearBattle')) {
+        $holds = @(Method-Calls (Find-Method $logic $name) | Where-Object { $_.Operand.DeclaringType.FullName -eq $tactics.FullName -and $_.Operand.Name -eq 'Hold' })
+        Assert-Lifecycle ($holds.Count -eq 2) ($name + ' returns both sides to standby for stop and retake')
+    }
+    $begin = Find-Method $logic 'StartBattle'
+    Assert-Lifecycle (@(Method-Calls $begin | Where-Object { $_.Operand.Name -eq 'DirectFilm' }).Count -eq 2) 'Both film orders retain a valid tactic at charge time'
+    $spawnCast = Find-Method $logic 'Spawn'
+    $troop = Single-Call $spawnCast 'TaleWorlds.MountAndBlade.Mission' 'SpawnTroopWithAgentBuildData'
+    Assert-Lifecycle ($troop.Previous.OpCode.Code.ToString() -eq 'Ldnull' -and
+        $troop.Previous.Previous.OpCode.Code.ToString() -eq 'Ldc_I4_1' -and
+        $troop.Previous.Previous.Previous.OpCode.Code.ToString() -eq 'Ldc_I4_1') 'Use stock troop spawning with both native readiness flags enabled'
+    $agentType = 'TaleWorlds.MountAndBlade.Agent'
+    $stockSpawn = Find-Method (Find-Type $game 'TaleWorlds.MountAndBlade.Mission') 'SpawnTroopWithAgentBuildData'
+    $null = Single-Call $stockSpawn $agentType 'SetWatchState'
+    $null = Single-Call $stockSpawn $agentType 'WieldInitialWeapons'
+    Assert-Lifecycle ($true) 'Installed troop spawning supplies the native watch state and equipment initialization'
+    $pause = Single-Call $spawnCast $agentType 'SetIsAIPaused'
+    Assert-Lifecycle ($pause.Offset -gt $troop.Offset -and $pause.Previous.OpCode.Code.ToString() -eq 'Ldc_I4_1' -and
+        @(Method-Calls $spawnCast | Where-Object { $_.Operand.Name -eq 'set_Controller' }).Count -eq 0) 'Staging pauses AI without removing the AI component'
+    $wake = Single-Call $begin $logic.FullName 'WakeBattleActor'
+    $enemyCalls = @(Method-Calls $begin | Where-Object { $_.Operand.Name -eq 'SetIsEnemyOf' -and $_.Offset -lt $wake.Offset })
+    Assert-Lifecycle ($enemyCalls.Count -eq 2) 'Both enemy relationships are enabled before AI cache refresh'
+    $wakeActor = Find-Method $logic 'WakeBattleActor'
+    foreach ($call in @('DisableScriptedMovement','DisableScriptedCombatMovement','SetWatchState','SetIsAIPaused','SetAutomaticTargetSelection','ResetEnemyCaches')) {
+        $invoke = Single-Call $wakeActor $agentType $call
+        if ($call -eq 'SetIsAIPaused') { Assert-Lifecycle ($invoke.Previous.OpCode.Code.ToString() -eq 'Ldc_I4_0') 'Both sides unpause on the battle cue' }
+        Assert-Lifecycle ($null -ne $invoke) ('Staged cast wakes with ' + $call)
+    }
+    $null = Single-Call $wakeActor 'TaleWorlds.MountAndBlade.HumanAIComponent' 'SyncBehaviorParamsIfNecessary'
+    $null = Single-Call (Find-Method $logic 'BeginFilmBattle') $logic.FullName 'TrackFilmBattle'
+    $null = Single-Call (Find-Method $logic 'DirectFilmActors') $agentType 'SetScriptedPosition'
+    $null = Single-Call (Find-Method $logic 'ReleaseGuidedCast') $agentType 'DisableScriptedMovement'
+    $null = Single-Call (Find-Method $logic 'OnAgentHit') 'BannerlordAnimationRender.GameDirectorFilmEngagement' 'Hit'
+    $runtimeType = Find-Type $managed 'BannerlordAnimationRender.GameDirectorRuntime'
+    $null = Single-Call (Find-Method $runtimeType 'AdvanceFilm') $logic.FullName 'AdvanceFilmBattle'
+    Assert-Lifecycle ($true) 'Take clock samples cast motion, guidance is reversible, and the hit observer is wired'
+    foreach ($name in @('StopBattle','ClearBattle')) {
+        $null = Single-Call (Find-Method $logic $name) $logic.FullName 'FinishFilmBattle'
+        Assert-Lifecycle ($true) ($name + ' releases playback guidance before the next take')
+    }
+    $missionDefaults = Find-Method (Find-Type $game 'TaleWorlds.MountAndBlade.MissionState') 'AddDefaultMissionBehaviorsTo'
+    $null = Single-Call $missionDefaults 'TaleWorlds.MountAndBlade.CasualtyHandler' '.ctor'
+    $chargeWeight = Find-Method (Find-Type $game 'TaleWorlds.MountAndBlade.TacticCharge') 'GetTacticWeight'
+    $null = Single-Call $chargeWeight 'TaleWorlds.MountAndBlade.TeamQuerySystem' 'get_TotalPowerRatio'
+    $null = Single-Call $chargeWeight 'TaleWorlds.MountAndBlade.CasualtyHandler' 'GetCasualtyPowerLossOfFormation'
+    Assert-Lifecycle ($true) 'Native charge queries team power and the casualty handler supplied by default mission behaviors'
+    $stockPower = Find-Method (Find-Type $game 'TaleWorlds.MountAndBlade.BattlePowerCalculationLogic') 'CalculateTeamPowers'
+    $null = Single-Call $stockPower 'TaleWorlds.MountAndBlade.IMissionAgentSpawnLogic' 'GetAllTroopsForSide'
+    Assert-Lifecycle ($true) 'Stock power expects a mission troop provider which the independent director does not use'
+    $power = Find-Type $managed 'BannerlordAnimationRender.GameDirectorBattlePower'
+    $total = Find-Method $power 'GetTotalTeamPower'
+    $null = Single-Call $total 'TaleWorlds.MountAndBlade.Formation' 'GetFormationPower'
+    $null = Single-Call $total 'TaleWorlds.MountAndBlade.CasualtyHandler' 'GetCasualtyPowerLossOfFormation'
+    Assert-Lifecycle (@(Method-Calls $total | Where-Object { $_.Operand.FullName -match 'IMissionAgentSpawnLogic|GetAllTroopsForSide' }).Count -eq 0) 'Director power reads live formations and accounts for native casualty subtraction without campaign spawn logic'
+    $adapter = Find-Type $managed 'BannerlordAnimationRender.GameDirectorScenarioAdapter'
+    $factory = @($adapter.NestedTypes | Where-Object { $_.Name -like '<CreateBehaviors>*' })[0]
+    $behaviors = Find-Method $factory 'MoveNext'
+    $null = Single-Call $behaviors $power.FullName '.ctor'
+    Assert-Lifecycle (@(Method-Calls $behaviors | Where-Object { $_.Operand.DeclaringType.Name -eq 'BattlePowerCalculationLogic' }).Count -eq 0) 'Only the standalone battle factory registers director battle power'
     Assert-Lifecycle (@(Method-Calls $ensureBattle | Where-Object { $_.Operand.DeclaringType.Name -eq 'TeamCollection' -and $_.Operand.Name -eq 'Add' }).Count -eq 0) 'Battle initialization reuses teams instead of duplicating them'
     $null = Single-Call $configure $logic.FullName 'EnsureBattleTeams'
     Assert-Lifecycle ($true) 'ConfigureBattle still requests delayed combat AI initialization'
     Assert-Lifecycle (@(Method-Calls $afterStart | Where-Object { $_.Operand.Name -in @('EnsureBattleTeams','AddTeamAI') }).Count -eq 0) 'AfterStart does not automatically initialize combat AI'
 
+    Assert-Lifecycle (@(Method-Calls $afterStart | Where-Object { $_.Operand.Name -in @('StageFilm','ConfigureBattle') }).Count -eq 0) 'Film waits for scene-object startup before staging'
+    $tick = Find-Method $logic 'OnMissionTick'
+    $stage = Single-Call $tick $logic.FullName 'StageFilm'
+    $spawn = Single-Call $tick $logic.FullName 'Spawn'
+    Assert-Lifecycle ($stage.Offset -lt $spawn.Offset) 'Queued film setup runs before per-tick troop creation'
     $mission = Find-Type $game 'TaleWorlds.MountAndBlade.Mission'
     $nativeStart = Find-Method $mission 'AfterStart'
     $phaseCalls = @(

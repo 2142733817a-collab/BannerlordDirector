@@ -10,7 +10,7 @@ namespace BannerlordAnimationRender
     {
         // Property categories share the editor's right-hand inspector. Hiding
         // the sidebar or changing a category preserves every category's draft.
-        private enum InspectorPage { Scene, Character, Battle, Camera, Route, Recording }
+        private enum InspectorPage { Scene, Character, Battle, Camera, Route, Recording, Preferences }
         private InspectorPage _page = InspectorPage.Character;
         private bool _editorSidebarVisible = true, _editorObjectsTab = true;
         private bool _editorOutlinerVisible = true, _editorResourcesTab;
@@ -25,7 +25,7 @@ namespace BannerlordAnimationRender
         private static HintViewModel EditorHint(string text) { return new HintViewModel(new TextObject(text), null); }
         [DataSourceProperty] public HintViewModel EditorNewActorHint { get; private set; } = EditorHint("新建人物：选择模板、捏脸和装备后，在场景地面放置。");
         [DataSourceProperty] public HintViewModel EditorCopyActorHint { get; private set; } = EditorHint("将选中人物的外观和装备复制到人物工坊，创建新演员。");
-        [DataSourceProperty] public HintViewModel EditorSaveHint { get; private set; } = EditorHint("按当前项目名称保存演员、路线和镜头编排。");
+        [DataSourceProperty] public HintViewModel EditorSaveHint { get; private set; } = EditorHint("按当前项目名称保存演员、路线和镜头编排（Alt+2）。");
         [DataSourceProperty] public HintViewModel EditorLoadHint { get; private set; } = EditorHint("载入当前项目名称对应的编排；地图必须一致。");
         [DataSourceProperty] public HintViewModel EditorPauseHint { get; private set; } = EditorHint("暂停场景播放；自由镜头仍可操作。");
         [DataSourceProperty] public HintViewModel EditorResumeHint { get; private set; } = EditorHint("继续播放场景。");
@@ -53,15 +53,21 @@ namespace BannerlordAnimationRender
             OnPropertyChanged("RoutePlanOpen");
             MarkScenePointerHandled();
         }
-        [DataSourceProperty] public bool LeftDockVisible { get { return _editorOutlinerVisible; } }
+        [DataSourceProperty] public bool LeftDockVisible { get { return EditorOutlinerVisible; } }
         [DataSourceProperty] public bool RightDockVisible { get { return EditorSidebarVisible; } }
         [DataSourceProperty] public bool BottomDockVisible { get { return false; } }
-        [DataSourceProperty] public bool EditorSidebarVisible { get { return _editorSidebarVisible; } }
-        [DataSourceProperty] public bool EditorOutlinerVisible { get { return _editorOutlinerVisible; } }
+        [DataSourceProperty] public bool EditorSidebarVisible { get { return EditorWorkspaceVisible && _editorSidebarVisible; } }
+        [DataSourceProperty] public bool EditorOutlinerVisible
+        {
+            get { return EditorWorkspaceVisible && _editorOutlinerVisible && (EditorResourcesTab || HasOutlinerItems); }
+        }
+        [DataSourceProperty] public bool HasScenePeople { get { return !NoSceneActors; } }
+        [DataSourceProperty] public bool HasOutlinerItems { get { return HasScenePeople || HasManualCameras; } }
+        [DataSourceProperty] public bool ShowResourceShortcut { get { return EditorWorkspaceVisible && !EditorOutlinerVisible; } }
         [DataSourceProperty] public bool EditorObjectsTab { get { return _editorObjectsTab; } }
         [DataSourceProperty] public bool EditorResourcesTab { get { return _editorResourcesTab; } }
         [DataSourceProperty] public bool CameraListInInspector { get { return !EditorOutlinerVisible || !EditorObjectsTab; } }
-        [DataSourceProperty] public bool EditorInspectorTab { get { return _editorSidebarVisible; } }
+        [DataSourceProperty] public bool EditorInspectorTab { get { return EditorSidebarVisible; } }
         [DataSourceProperty] public bool FileMenuVisible { get { return _editorMenu == "file"; } }
         [DataSourceProperty] public bool WindowMenuVisible { get { return _editorMenu == "window"; } }
         [DataSourceProperty] public bool EditorMenuVisible { get { return _editorMenu.Length != 0; } }
@@ -81,6 +87,7 @@ namespace BannerlordAnimationRender
         [DataSourceProperty] public MBBindingList<GameDirectorUiChoiceVM> RouteTriggerControls { get; private set; } = new MBBindingList<GameDirectorUiChoiceVM>();
         [DataSourceProperty] public MBBindingList<GameDirectorFieldVM> ShotFields { get; private set; } = new MBBindingList<GameDirectorFieldVM>();
         [DataSourceProperty] public MBBindingList<GameDirectorFieldVM> RecordingFields { get; private set; } = new MBBindingList<GameDirectorFieldVM>();
+        [DataSourceProperty] public MBBindingList<GameDirectorFieldVM> CameraDistanceField { get; private set; } = new MBBindingList<GameDirectorFieldVM>();
         [DataSourceProperty] public MBBindingList<GameDirectorFieldVM> CameraPathFields { get; private set; } = new MBBindingList<GameDirectorFieldVM>();
         [DataSourceProperty] public MBBindingList<GameDirectorFieldVM> RecordingTimeField { get; private set; } = new MBBindingList<GameDirectorFieldVM>();
         [DataSourceProperty] public MBBindingList<GameDirectorFieldVM> RecordingProximityFields { get; private set; } = new MBBindingList<GameDirectorFieldVM>();
@@ -109,6 +116,7 @@ namespace BannerlordAnimationRender
         public void ExecuteEditorBrowsePaths() { ExecuteRoutePage(); OpenPicker("path", "选择原版路线"); }
         private void SwitchWorkspace(InspectorPage page)
         {
+            _filmWorkspace = false;
             _page = page;
             SelectEditorTab("inspector");
         }
@@ -120,6 +128,7 @@ namespace BannerlordAnimationRender
         }
         public void ExecuteToggleOutliner()
         {
+            if (!EditorOutlinerVisible && !HasOutlinerItems) { ExecuteResourcesTab(); return; }
             _editorOutlinerVisible = !_editorOutlinerVisible;
             ExecuteCloseEditorMenu(); NotifyWorkspaceWindows();
         }
@@ -142,6 +151,8 @@ namespace BannerlordAnimationRender
         public void ExecuteWindowMenu() { ToggleEditorMenu("window"); }
         private void ToggleEditorMenu(string menu)
         {
+            if (FilmWorkspaceVisible) ExecuteFreeEditor();
+            if (FilmWorkspaceVisible) return;
             _editorMenu = _editorMenu == menu ? "" : menu;
             NotifyEditorMenu();
         }
@@ -165,7 +176,8 @@ namespace BannerlordAnimationRender
         {
             MarkScenePointerHandled();
             OnPropertyChanged("RoutePointCount"); OnPropertyChanged("RouteDrawingHint");
-            foreach (string property in new[] { "ScenePage", "CharacterPage", "BattlePage", "CameraPage", "RoutePage", "RecordingPage", "LeftDockVisible", "RightDockVisible", "BottomDockVisible", "EditorSidebarVisible", "EditorOutlinerVisible", "EditorObjectsTab", "EditorResourcesTab", "EditorInspectorTab", "CameraListInInspector" }) OnPropertyChanged(property);
+            NotifyWorkflow();
+            foreach (string property in new[] { "FilmWorkspaceVisible", "EditorWorkspaceVisible", "ShowResourceShortcut", "ScenePage", "CharacterPage", "BattlePage", "CameraPage", "RoutePage", "RecordingPage", "PreferencesPage", "LeftDockVisible", "RightDockVisible", "BottomDockVisible", "EditorSidebarVisible", "EditorOutlinerVisible", "EditorObjectsTab", "EditorResourcesTab", "EditorInspectorTab", "CameraListInInspector" }) OnPropertyChanged(property);
         }
         private string _actorListSignature;
         private int _workspaceSceneActorId;
@@ -177,7 +189,7 @@ namespace BannerlordAnimationRender
             get
             {
                 var selected = _state == null || _state.Actors == null ? null : _state.Actors.FirstOrDefault(a => a.Id == _state.SelectedActorId);
-                return selected == null ? "未选中人物 · 点击场景人物" : "已选：" + ActorName(selected);
+                return selected == null ? "场景人物" : "已选 " + ActorName(selected);
             }
         }
         private void RefreshSceneActorList()
@@ -199,9 +211,16 @@ namespace BannerlordAnimationRender
                 // the same actor was already selected. Camera drafts do not alter this revision.
                 if (sceneActorId > 0 && actors.Any(a => a.Id == sceneActorId)) ShowSelectedActor();
             }
-            string signature = _actorId + ":" + string.Join("|", actors.Select(a => a.Id + ":" + a.CharacterId + ":" + a.Name));
-            if (signature == _actorListSignature) return;
+            // Selection changes must not re-create a long Gauntlet list: doing
+            // so discards its scroll position and the row under the pointer.
+            string signature = string.Join("|", actors.Select(a => a.Id + ":" + a.CharacterId + ":" + a.Name));
+            if (signature == _actorListSignature && actors.Length == SceneActors.Count)
+            {
+                for (int i = 0; i < actors.Length; i++) SceneActors[i].IsSelected = actors[i].Id == _actorId;
+                return;
+            }
             _actorListSignature = signature;
+            OnPropertyChanged("NoSceneActors");
             SceneActors.Clear();
             foreach (var actor in actors)
             {
@@ -215,7 +234,7 @@ namespace BannerlordAnimationRender
         private void ShowSelectedActor()
         {
             // Picking the subject is part of editing a route or a follow camera.
-            if (EditorSidebarVisible && (RoutePage || CameraPage && CameraUsesActor)) return;
+            if (FilmWorkspaceVisible || EditorSidebarVisible && (RoutePage || CameraPage && CameraUsesActor)) return;
             ExecuteCharacterPage();
         }
         private void AddWorkspaceControl(string kind, GameDirectorUiChoiceVM control)
@@ -226,11 +245,12 @@ namespace BannerlordAnimationRender
             if (kind == "sound") AudioControls.Add(control);
             if (kind == "trigger_actor") TriggerActorControls.Add(control);
             if (kind == "route_trigger_actor") RouteTriggerActorControls.Add(control);
-            if (kind.StartsWith("battle_", StringComparison.Ordinal)) BattleResourceControls.Add(control);
+            if (kind == "battle_attack_leader" || kind == "battle_defend_leader") BattleLeaderControls.Add(control);
+            else if (kind.StartsWith("battle_", StringComparison.Ordinal)) BattleResourceControls.Add(control);
         }
         private void ClearWorkspaceControls()
         {
-            ActorControls.Clear(); RouteControls.Clear(); CameraControls.Clear(); BattleResourceControls.Clear(); AudioControls.Clear(); TriggerActorControls.Clear(); RouteTriggerActorControls.Clear();
+            ActorControls.Clear(); RouteControls.Clear(); CameraControls.Clear(); BattleResourceControls.Clear(); BattleLeaderControls.Clear(); AudioControls.Clear(); TriggerActorControls.Clear(); RouteTriggerActorControls.Clear();
             RefreshSceneActorList();
             OnPropertyChanged("HasSceneActor");
         }
@@ -243,9 +263,117 @@ namespace BannerlordAnimationRender
             else if (page == "trigger") TriggerControls.Add(control);
             else if (page == "route") RouteTriggerControls.Add(control);
         }
+        [DataSourceProperty] public MBBindingList<GameDirectorUiChoiceVM> BattleLeaderControls { get; private set; } = new MBBindingList<GameDirectorUiChoiceVM>();
+        [DataSourceProperty] public MBBindingList<GameDirectorFieldVM> TroopCountFields { get; private set; } = new MBBindingList<GameDirectorFieldVM>();
+        [DataSourceProperty] public bool NoSceneActors { get { return _state == null || _state.Actors == null || _state.Actors.Length == 0; } }
+        [DataSourceProperty] public bool CanAddAnotherActor { get { return HasScenePeople && !HasSceneActor; } }
+        [DataSourceProperty] public bool HasActorAction { get { var actor = EditingActor(); return actor != null && !string.IsNullOrEmpty(actor.ActionId); } }
+        [DataSourceProperty] public bool CanPlayActorAction { get { return HasSceneActor && !string.IsNullOrEmpty(Id("action")) && Id("action") != "__pose__"; } }
+        [DataSourceProperty] public bool ActorWalking { get { var actor = EditingActor(); return actor != null && actor.RouteRunning; } }
+        [DataSourceProperty] public bool CanPlayRoute { get { return HasSceneActor && !ActorWalking && HasRouteSteps; } }
+        [DataSourceProperty] public string ManualVideoSummary
+        {
+            get { return Value("resolution") + "    " + Value("fps") + " 帧/秒    " + Value("duration") + " 秒"; }
+        }
+        [DataSourceProperty] public bool HasRouteSteps { get { return Steps.Count > 0; } }
+        [DataSourceProperty] public bool HasManualCameras { get { return !NoStudioCameras; } }
+        [DataSourceProperty] public bool HasActorTools { get { return HasSceneActor || _activeSceneTool != GameDirectorSceneTool.Select || DrawingRoute; } }
+        [DataSourceProperty] public bool HasActorEdits { get { return CanUndoEdit || CanRedoEdit; } }
+        [DataSourceProperty] public bool RecordingBusy { get { return _state != null && _state.RecordingActive; } }
+        [DataSourceProperty] public bool CanEditRecording { get { return !RecordingBusy; } }
+        [DataSourceProperty] public bool CanSetDeployment { get { return IsBattleScene && !_state.BattleRunning && _state.PendingSpawnCount == 0; } }
+        [DataSourceProperty] public bool CanStartBattle { get { return CanSetDeployment && _state.BattleReady; } }
+        [DataSourceProperty] public bool BattleInProgress { get { return IsBattleScene && _state.BattleRunning; } }
+        [DataSourceProperty] public bool HasBattleUnits { get { return IsBattleScene && _state.AttackerCount + _state.DefenderCount > 0; } }
+        [DataSourceProperty] public bool HasAttackTroop { get { return !string.IsNullOrEmpty(Id("battle_attack_troop")); } }
+        [DataSourceProperty] public bool HasDefendTroop { get { return !string.IsNullOrEmpty(Id("battle_defend_troop")); } }
+        [DataSourceProperty] public bool HasBothRosters
+        {
+            get
+            {
+                return (_attackRoster.Count > 0 || !string.IsNullOrEmpty(Id("battle_attack_leader"))) &&
+                       (_defendRoster.Count > 0 || !string.IsNullOrEmpty(Id("battle_defend_leader")));
+            }
+        }
+        [DataSourceProperty] public string DeployedUnitsText
+        {
+            get { return _state == null ? "" : "场上    进攻方 " + _state.AttackerCount + " 人    防守方 " + _state.DefenderCount + " 人"; }
+        }
+
+        // Each advanced section preserves its disclosure state and draft.
+        private bool _showBattleDetails, _showCameraDetails, _showRouteDetails, _showVideoDetails, _showRecordPlan, _showSceneDetails;
+        [DataSourceProperty] public bool BattleDetailsOpen { get { return _showBattleDetails; } }
+        [DataSourceProperty] public bool CameraDetailsOpen { get { return _showCameraDetails; } }
+        [DataSourceProperty] public bool RouteDetailsOpen { get { return _showRouteDetails; } }
+        [DataSourceProperty] public bool VideoDetailsOpen { get { return _showVideoDetails; } }
+        [DataSourceProperty] public bool RecordPlanOpen { get { return _showRecordPlan; } }
+        [DataSourceProperty] public bool SceneDetailsOpen { get { return _showSceneDetails; } }
+        private void ToggleSection(ref bool open, string name)
+        {
+            open = !open;
+            OnPropertyChanged(name);
+            MarkScenePointerHandled();
+        }
+        public void ExecuteToggleBattleDetails() { ToggleSection(ref _showBattleDetails, "BattleDetailsOpen"); }
+        public void ExecuteToggleCameraDetails() { ToggleSection(ref _showCameraDetails, "CameraDetailsOpen"); }
+        public void ExecuteToggleRouteDetails() { ToggleSection(ref _showRouteDetails, "RouteDetailsOpen"); }
+        public void ExecuteToggleVideoDetails() { ToggleSection(ref _showVideoDetails, "VideoDetailsOpen"); }
+        public void ExecuteToggleRecordPlan() { ToggleSection(ref _showRecordPlan, "RecordPlanOpen"); }
+        public void ExecuteToggleSceneDetails() { ToggleSection(ref _showSceneDetails, "SceneDetailsOpen"); }
+
+        // A command already offered at the top of the page must not appear a
+        // second time inside the same tool. Compare actions, not translations.
+        [DataSourceProperty] public bool FinishRouteIsNext { get { return DrawingRoute && CurrentStep().Next == ExecuteFinishRoute; } }
+        [DataSourceProperty] public bool StandardWorkflowAction { get { return HasWorkflowAction && !FinishRouteIsNext; } }
+        [DataSourceProperty] public bool CanDrawActorPath { get { return !DrawingRoute && CurrentStep().Next != ExecuteDrawRoute; } }
+        [DataSourceProperty] public bool CanDrawCameraPath { get { return !DrawingRoute && CurrentStep().Next != ExecuteDrawCameraRoute; } }
+        [DataSourceProperty] public bool CanContinueActorPath { get { return !DrawingRoute && _points.Count > 0; } }
+        [DataSourceProperty] public bool CanContinueCameraPath { get { return !DrawingRoute && _studioCameraPoints.Count > 0; } }
+        [DataSourceProperty] public bool CanCopyActorPath { get { return !DrawingRoute && _points.Count >= 2 && string.IsNullOrEmpty(Id("path")); } }
+        [DataSourceProperty] public bool CanChangeCameraSubject
+        {
+            get { return HasSceneActor && _actorId != _studioFollowActorId && CurrentStep().Next != ExecuteBindCameraActor; }
+        }
+        [DataSourceProperty] public bool CanAppendWalk
+        {
+            get { return !DrawingRoute && (_points.Count >= 2 || !string.IsNullOrEmpty(Id("path"))) && CurrentStep().Next != ExecuteAddWalkingStep; }
+        }
+        [DataSourceProperty] public bool HasTroopChoice { get { return HasAttackTroop || HasDefendTroop; } }
+        [DataSourceProperty] public bool HasRoster
+        {
+            get { return _attackRoster.Count + _defendRoster.Count > 0 || !string.IsNullOrEmpty(Id("battle_attack_leader")) || !string.IsNullOrEmpty(Id("battle_defend_leader")); }
+        }
+        [DataSourceProperty] public bool DeploymentPositionsSet
+        {
+            get { return HasBothRosters && !string.IsNullOrWhiteSpace(Value("attack_pos")) && !string.IsNullOrWhiteSpace(Value("defend_pos")); }
+        }
+        private void NotifyContextActions()
+        {
+            foreach (string field in ActionFields) OnPropertyChanged(field);
+        }
+        private static readonly string[] ActionFields = {
+            "FinishRouteIsNext", "StandardWorkflowAction", "CanDrawActorPath", "CanDrawCameraPath",
+            "CanContinueActorPath", "CanContinueCameraPath", "CanChangeCameraSubject", "CanAppendWalk", "CanCopyActorPath"
+        };
+        private static readonly string[] ContextFields = {
+            "HasSceneActor", "HasActorAction", "CanPlayActorAction", "ActorWalking", "HasRouteSteps",
+            "CanPlayRoute", "ManualVideoSummary", "HasManualCameras", "HasActorTools", "HasActorEdits", "RecordingBusy", "CanEditRecording",
+            "CanSetDeployment", "CanStartBattle", "BattleInProgress", "HasBattleUnits", "DeployedUnitsText",
+            "HasAttackTroop", "HasDefendTroop", "HasBothRosters", "HasTroopChoice", "HasRoster", "DeploymentPositionsSet",
+            "HasScenePeople", "CanAddAnotherActor", "HasOutlinerItems", "ShowResourceShortcut", "CameraListInInspector", "EditorOutlinerVisible", "LeftDockVisible"
+        };
+        private void RefreshWorkspaceContext()
+        {
+            if (_state == null) return;
+            foreach (string field in ContextFields) OnPropertyChanged(field);
+            NotifyContextActions();
+            NotifyWorkflow();
+        }
+
         private void InitializeWorkspaceFields()
         {
             foreach (string key in new[] { "name", "fov", "position", "target" }) ShotFields.Add(_studioFields[key]);
+            CameraDistanceField.Add(_studioFields["follow_distance"]);
             CameraPathFields.Add(_studioFields["path_seconds"]);
             foreach (string key in new[] { "resolution", "fps", "duration" }) RecordingFields.Add(_studioFields[key]);
             RecordingTimeField.Add(_studioFields["delay"]);

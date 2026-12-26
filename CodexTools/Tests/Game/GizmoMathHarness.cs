@@ -38,6 +38,26 @@ internal static class GizmoMathHarness
             Check(!GameDirectorGizmoMath.TryAxisParameter(null, V(1, 2, 3), pivot, 0, out scalar), "Null axis origin rejected");
             Check(!GameDirectorGizmoMath.TryAxisParameter(V(0, 0, 0), V(float.NaN, 0, 1), pivot, 0, out scalar), "Nonfinite axis ray rejected");
             Check(!GameDirectorGizmoMath.TryAxisParameter(V(0, 0, 0), V(1, 2, 3), pivot, 3, out scalar), "Out-of-range axis rejected");
+            foreach (int heading in new[] { -180, -90, -45, 0, 37, 90, 180, 270, 450 })
+            {
+                var x = GameDirectorGizmoMath.TranslationAxis(0, true, heading);
+                var y = GameDirectorGizmoMath.TranslationAxis(1, true, heading);
+                var z = GameDirectorGizmoMath.TranslationAxis(2, true, heading);
+                Check(Near(x[0]*y[0]+x[1]*y[1],0) && Near(x[0]*y[1]-x[1]*y[0],1) && z[2] == 1,
+                    "local axes keep an orthonormal upright basis at " + heading);
+                Check(Near(y[0], Math.Cos(heading*Math.PI/180)) && Near(y[1], Math.Sin(heading*Math.PI/180)),
+                    "local green axis follows the stored actor heading at " + heading);
+                var ray = V(pivot[0] - 2*y[0], pivot[1] - 2*y[1], pivot[2]+10);
+                Check(GameDirectorGizmoMath.TryAxisParameter(ray,V(0,0,-1),pivot,y,out scalar) && Near(scalar,-2),
+                    "oriented handle hit and drag use the same basis at " + heading);
+            }
+            Check(GameDirectorGizmoMath.TranslationAxis(0,false,37)[0] == 1, "world X ignores actor heading");
+            Check(!GameDirectorGizmoMath.TryAxisParameter(pivot,V(1,1,0),pivot,V(1,1,0),out scalar), "near-parallel local axis refused");
+            float[] plane;
+            Check(GameDirectorGizmoMath.TryHorizontalPoint(V(1,2,7),V(3,4,-5),2,out plane) && Near(plane[0],4) && Near(plane[1],6) && plane[2]==2,
+                "G plane maintains the authored height");
+            Check(!GameDirectorGizmoMath.TryHorizontalPoint(V(1,2,7),V(3,4,0),2,out plane) &&
+                !GameDirectorGizmoMath.TryHorizontalPoint(V(1,2,7),V(3,4,1),2,out plane), "unstable or behind-camera planes rejected");
             float anchor, current;
             GameDirectorGizmoMath.TryAxisParameter(V(13, 10, 30), V(0, 1, 0), pivot, 0, out anchor);
             GameDirectorGizmoMath.TryAxisParameter(V(13, 10, 30), V(0, 1, 0), pivot, 0, out current);

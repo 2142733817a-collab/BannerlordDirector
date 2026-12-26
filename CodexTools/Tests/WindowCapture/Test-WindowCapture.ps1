@@ -26,7 +26,7 @@ function Invoke-HelperCase([string]$Arguments, [int]$ExpectedExit, [string]$Expe
         if ($ExpectedExit -ne 0 -and $stdout.Result.Length -ne 0) { throw 'Argument failure polluted binary stdout.' }
     } finally { $process.Dispose() }
 }
-Invoke-HelperCase '--self-test' 0 '38 checks passed; no windows or capture APIs accessed'
+Invoke-HelperCase '--self-test' 0 '78 checks passed; no windows or capture APIs accessed'
 Invoke-HelperCase '' 2 'expected nonzero'
 Invoke-HelperCase '--hwnd 0 --pid 42 --fps 30' 2 'expected nonzero'
 Invoke-HelperCase '--hwnd -1 --pid 42 --fps 30' 2 'unsigned decimal'
@@ -35,4 +35,6 @@ Invoke-HelperCase '--hwnd 1 --pid 42 --fps 121' 2 'FPS must be'
 Invoke-HelperCase '--hwnd 1 --pid 4294967296 --fps 30' 2 'PID out of range'
 Invoke-HelperCase '--monitor 1 --pid 42 --fps 30' 2 'unknown argument'
 Invoke-HelperCase '--hwnd 1 --pid 42 --fps 30 --hwnd 2' 2 'duplicate argument'
-Write-Output 'WindowCapture checks: 38 algorithm checks + 8 command failure cases passed. No capture was started.'
+Invoke-HelperCase '--hwnd 1 --pid 42 --fps 30 --audio-pcm a.pcm --audio-pcm b.pcm' 2 'duplicate argument'
+Invoke-HelperCase '--hwnd 1 --pid 42 --fps 30 --audio-pcm ""' 2 'missing --audio-pcm'
+Write-Output 'WindowCapture checks: 78 host and algorithm checks + 10 command failure cases passed. No capture was started.'

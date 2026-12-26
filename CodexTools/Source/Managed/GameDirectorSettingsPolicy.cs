@@ -2,9 +2,10 @@ using System;
 
 namespace BannerlordAnimationRender
 {
-    // Engine-free values: a missing/not-yet-loaded MCM instance uses these defaults.
+    // Engine-free defaults shared by the inspector and the local JSON store.
     public sealed class GameDirectorDefaultValues
     {
+        public string OpenKey { get; set; }
         public bool EnableMissionEntry { get; set; }
         public bool DiagnosticLogging { get; set; }
         public float FreeCameraSpeed { get; set; }
@@ -16,6 +17,7 @@ namespace BannerlordAnimationRender
 
         public GameDirectorDefaultValues()
         {
+            OpenKey = "F10";
             EnableMissionEntry = true;
             DiagnosticLogging = true;
             FreeCameraSpeed = 4f;
@@ -34,6 +36,7 @@ namespace BannerlordAnimationRender
             var source = values ?? new GameDirectorDefaultValues();
             return new GameDirectorDefaultValues
             {
+                OpenKey = ParseKey(source.OpenKey) ?? "F10",
                 EnableMissionEntry = source.EnableMissionEntry,
                 DiagnosticLogging = source.DiagnosticLogging,
                 FreeCameraSpeed = FiniteClamp(source.FreeCameraSpeed, 0.25f, 30f, 4f),
@@ -43,6 +46,16 @@ namespace BannerlordAnimationRender
                 DefaultWalkSpeed = FiniteClamp(source.DefaultWalkSpeed, 0.25f, 8f, 1.5f),
                 FollowDistance = FiniteClamp(source.FollowDistance, 0.5f, 12f, 2.5f)
             };
+        }
+
+        public static string ParseKey(string value)
+        {
+            string key = (value ?? "").Trim().ToUpperInvariant();
+            int number;
+            if (key.Length < 2 || key.Length > 3 || key[0] != 'F' ||
+                !int.TryParse(key.Substring(1), out number) || number < 1 || number > 12 || number == 9 || key != "F" + number)
+                return null;
+            return key;
         }
 
         private static float FiniteClamp(float value, float minimum, float maximum, float fallback)

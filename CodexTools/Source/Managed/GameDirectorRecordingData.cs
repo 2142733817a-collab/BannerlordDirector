@@ -13,6 +13,10 @@ namespace BannerlordAnimationRender
         [DataMember] public float[] Position { get; set; } = new float[] { 0, 0, 2 };
         [DataMember] public float[] Target { get; set; } = new float[] { 0, 1, 2 };
         [DataMember] public int ActorId { get; set; }
+        [DataMember] public float FollowDistance { get; set; } = 3f;
+        // Projects saved before v0.9 used a constant 3 m offset. Deserialization
+        // bypasses field initializers, so supply that exact framing for them.
+        [OnDeserializing] private void LegacyFollowDistance(StreamingContext context) { FollowDistance = 3f; }
         [DataMember] public float[][] Path { get; set; }
         [DataMember] public double PathDuration { get; set; } = 10;
         [DataMember] public string Trigger { get; set; } = "on_start";
@@ -26,6 +30,7 @@ namespace BannerlordAnimationRender
         [DataMember] public int Height { get; set; } = 720;
         [DataMember] public int Fps { get; set; } = 30;
         [DataMember] public double Fov { get; set; } = 60;
+        [DataMember(EmitDefaultValue = false)] public bool RecordGameAudio { get; set; }
         [DataMember] public bool FlipVertical { get; set; }
 
         public GameDirectorCameraDefinition Copy()
@@ -45,6 +50,7 @@ namespace BannerlordAnimationRender
             if (Mode != "fixed" && Mode != "third" && Mode != "first" && Mode != "path") throw new ArgumentException("镜头模式无效。");
             if (!Point(Position) || !Point(Target) || DistanceSquared(Position, Target) < .000001) throw new ArgumentException("镜头位置和目标不能重合，且必须为有限坐标。");
             if ((Mode == "third" || Mode == "first") && ActorId <= 0) throw new ArgumentException("跟随镜头须选择人物。");
+            if (!Range(FollowDistance, .5, 12)) throw new ArgumentException("跟随距离须为 0.5 至 12 米。");
             if (Mode == "path" && (Path == null || Path.Length < 2 || Path.Length > 256 || Path.Any(p => !Point(p)))) throw new ArgumentException("镜头路线须包含 2 至 256 个有限坐标点。");
             if (!Range(PathDuration, .1, 86400) || !Range(Duration, .1, 86400) || !Range(Delay, 0, 86400) || !Range(StartAt, 0, 86400)) throw new ArgumentException("录像及路线时长无效。");
             if (Trigger != "manual" && Trigger != "on_start" && Trigger != "delay" && Trigger != "timed" && Trigger != "proximity") throw new ArgumentException("录像触发类型无效。");

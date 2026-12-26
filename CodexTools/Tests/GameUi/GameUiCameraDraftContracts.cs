@@ -16,6 +16,32 @@ internal static class GameUiCameraDraftContracts
     }
     internal static void Verify(Action<bool, string> check)
     {
+        var legacy = GameDirectorProjectStorage.Deserialize<GameDirectorCameraDefinition>("{\"Id\":7,\"Mode\":\"third\",\"ActorId\":1}");
+        check(legacy.FollowDistance == 3, "legacy shot without distance keeps its original framing");
+        var follow = new GameDirectorCameraDefinition { Id = 7, Mode = "third", ActorId = 1, FollowDistance = 5.5f };
+        var followSession = new Session();
+        followSession.State.CameraPayload = GameDirectorProjectStorage.Serialize(new[] { follow, new GameDirectorCameraDefinition { Id = 8 } });
+        var followVm = new GameDirectorUiVM(followSession, null);
+        followVm.StudioCameras[0].ExecuteSelect();
+        check(followVm.CameraUsesDistance && followVm.CameraDistanceField.Single().Value == "5.5", "per-shot distance restores on selection");
+        check(!legacy.RecordGameAudio && !followVm.RecordGameAudio && followVm.GameAudioCaption.Contains("关闭"), "old plans default to video only");
+        followVm.ExecuteToggleGameAudio();
+        check(followVm.RecordGameAudio && followVm.GameAudioCaption.Contains("开启"), "game audio toggle follows selected shot");
+        followVm.CameraDistanceField[0].Value = "7.5";
+        followVm.StudioCameras[1].ExecuteSelect();
+        check(!followVm.RecordGameAudio, "game audio setting is isolated to one shot");
+        followVm.StudioCameras[0].ExecuteSelect(); followVm.ExecuteUpdateCamera();
+        check(followVm.RecordGameAudio && GameDirectorProjectStorage.Deserialize<GameDirectorCameraDefinition>(followSession.Last.StudioPayload).RecordGameAudio,
+            "returning to a shot restores and saves the game audio draft");
+        check(GameDirectorProjectStorage.Deserialize<GameDirectorCameraDefinition>(followSession.Last.StudioPayload).FollowDistance == 7.5f,
+            "switching shots preserves unsaved independent follow distances");
+        foreach (float invalid in new[] { 0, .49f, 12.1f, float.NaN, float.PositiveInfinity })
+        {
+            follow.FollowDistance = invalid;
+            bool rejected = false;
+            try { follow.Validate(); } catch (ArgumentException) { rejected = true; }
+            check(rejected, "loaded invalid follow distance rejected: " + invalid);
+        }
         var first = new GameDirectorCameraDefinition { Id = 3, Name = "甲镜头", ActorId = 2, Mode = "path", Path = new[] { new[] { 20f, 0f, 2f }, new[] { 30f, 0f, 2f } } };
         var second = new GameDirectorCameraDefinition { Id = 4, Name = "乙镜头", ActorId = 1, Path = null };
         var session = new Session(); session.State.CameraPayload = GameDirectorProjectStorage.Serialize(new[] { first, second });

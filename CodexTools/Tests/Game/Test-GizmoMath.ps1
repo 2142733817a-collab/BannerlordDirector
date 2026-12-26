@@ -2,13 +2,13 @@
 $ErrorActionPreference = 'Stop'
 $taskTools = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $build = Join-Path $taskTools 'Build\GizmoMathTests'
-$reports = Join-Path $taskTools 'Reports\EditorGizmo-v0.8.12'
+$reports = Join-Path $taskTools 'Reports\EditorGizmo-v0.9.4'
 [IO.Directory]::CreateDirectory($build) | Out-Null
 [IO.Directory]::CreateDirectory($reports) | Out-Null
 $dotnet = (Get-Command dotnet -ErrorAction Stop).Source
 $sdk = (& $dotnet --version).Trim()
 $compiler = Join-Path (Split-Path $dotnet) ('sdk\' + $sdk + '\Roslyn\bincore\csc.dll')
-$framework = 'C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.7.2'
+$framework = if ($env:FrameworkPathOverride) { $env:FrameworkPathOverride } else { 'C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.7.2' }
 $exe = Join-Path $build 'GizmoMathHarness.exe'
 $source = Join-Path $taskTools 'Source\Managed\GameDirectorGizmoMath.cs'
 $harness = Join-Path $PSScriptRoot 'GizmoMathHarness.cs'

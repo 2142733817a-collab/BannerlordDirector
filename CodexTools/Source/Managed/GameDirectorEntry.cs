@@ -41,8 +41,10 @@ namespace BannerlordAnimationRender
                 mission.GetMissionBehavior<GameDirectorScenarioLogic>() == null || !mission.GetMissionBehavior<GameDirectorScenarioLogic>().IsStandalone || !(MBGameManager.Current is DirectorStandaloneGameManager) ||
                 Game.Current == null || !(Game.Current.GameType is CustomGame))
                 throw new InvalidOperationException("攻城／城墙重载只适用于独立导演场景。现有战役场景保持原来的关卡。");
-            var copy = options.Copy(); GameDirectorScenarioAdapter.CreateInitializer(copy);
             if (_restartOptions != null) throw new InvalidOperationException("场景重载正在进行。");
+            var copy = options.Copy();
+            InspectScene(copy);
+            GameDirectorScenarioAdapter.CreateInitializer(copy);
             _restartOptions = copy; _restartOwner = Game.Current; _restartEndRequested = false;
         }
 
@@ -111,38 +113,66 @@ namespace BannerlordAnimationRender
         public static void StartStandaloneScene(string sceneName, string kind) { StartStandaloneScene(new GameDirectorScenarioOptions { SceneName = sceneName, Kind = kind }); }
         public static void StartStandaloneScene(GameDirectorScenarioOptions options)
         {
-            options = options.Copy(); string sceneName = options.SceneName;
+            string problem = StartStandaloneScene(options, null);
+            if (problem != null) ReportFailure(problem);
+        }
+
+        private static GameDirectorSceneFile InspectScene(GameDirectorScenarioOptions options, GameDirectorSceneFile previous = null)
+        {
+            var descriptor = GameDirectorScenarioCatalog.Classify(options.SceneName);
+            string scene = GameDirectorScenarioPolicy.ResolveScene(options, descriptor);
+            string path;
+            if (!GameDirectorEntryPolicy.IsSceneIdentifier(scene) || !Utilities.TryGetFullFilePathOfScene(scene, out path))
+                throw new InvalidOperationException(scene + " · 找不到所选场景文件，请换图或检查对应模块。");
+            try
+            {
+                var result = GameDirectorSceneFile.Inspect(scene, path, previous);
+                if (!ReferenceEquals(previous, result))
+                    SubModule.Log("Standalone scene XML verified; scene=" + scene + "; path=" + path);
+                return result;
+            }
+            catch (InvalidOperationException error)
+            {
+                SubModule.Log("Standalone scene rejected before native load; scene=" + scene + "; path=" + path + Environment.NewLine + error);
+                throw;
+            }
+        }
+
+        internal static string StartStandaloneScene(GameDirectorScenarioOptions options, Action closePicker)
+        {
             if (!GameDirectorEntryPolicy.CanStartStandalone(SubModule.IsClientHost, GameNetwork.IsMultiplayer,
                 Game.Current != null, Mission.Current != null, _standaloneLoading))
+                return "请先返回单人游戏主菜单，再选择导演场景。";
+            GameDirectorSceneFile checkedFile;
+            try
             {
-                ReportFailure("请先返回单人游戏主菜单，再选择导演场景。");
-                return;
+                options = options.Copy();
+                if (!GameDirectorEntryPolicy.IsSceneIdentifier(options.SceneName) ||
+                    !GetSceneNames().Contains(options.SceneName, StringComparer.Ordinal))
+                    return "选择的场景不在当前启用模块的场景列表中。";
+                checkedFile = InspectScene(options);
             }
-            if (!GameDirectorEntryPolicy.IsSceneIdentifier(sceneName) ||
-                !GetSceneNames().Contains(sceneName, StringComparer.Ordinal))
+            catch (Exception error)
             {
-                ReportFailure("选择的场景不在当前启用模块的场景列表中。");
-                return;
+                SubModule.Log("Standalone scene check failed: " + error.Message);
+                return error.Message;
             }
-            string path;
-            if (!Utilities.TryGetFullFilePathOfScene(sceneName, out path))
-            {
-                ReportFailure("无法找到选择的场景，请刷新列表后重试。");
-                return;
-            }
+
             _standaloneLoading = true;
             try
             {
-                // No MissionState.OpenNew from the main menu. CustomGameManager
-                // first creates/loads an independent CustomGame and all its models.
-                MBGameManager.StartNewGame(new DirectorStandaloneGameManager(options));
-                SubModule.Log("Standalone director game loading; scene=" + sceneName);
+                // Keep the picker, filter and level selection intact on failure.
+                var manager = new DirectorStandaloneGameManager(options, checkedFile);
+                closePicker?.Invoke();
+                MBGameManager.StartNewGame(manager);
+                SubModule.Log("Standalone director game loading; scene=" + checkedFile.SceneName);
+                return null;
             }
             catch (Exception error)
             {
                 _standaloneLoading = false;
                 SubModule.Log("Standalone director start failed: " + error);
-                ReportFailure("导演场景启动失败，详细信息已写入日志。");
+                return "导演场景启动失败，详细信息已写入日志。";
             }
         }
 
@@ -167,9 +197,13 @@ namespace BannerlordAnimationRender
         private sealed class DirectorStandaloneGameManager : CustomGameManager
         {
             private readonly GameDirectorScenarioOptions _options;
-            private string _sceneName { get { return _options.SceneName; } }
+            private readonly GameDirectorSceneFile _checkedFile;
             private bool _opened;
-            internal DirectorStandaloneGameManager(GameDirectorScenarioOptions options) { _options = options.Copy(); }
+            internal DirectorStandaloneGameManager(GameDirectorScenarioOptions options, GameDirectorSceneFile checkedFile)
+            {
+                _options = options.Copy();
+                _checkedFile = checkedFile;
+            }
 
             public override void OnLoadFinished()
             {
@@ -189,6 +223,7 @@ namespace BannerlordAnimationRender
                     GameDirectorEntryResources.LoadMissingStandaloneTemplates(ownedGame, this);
                     if (!ReferenceEquals(MBGameManager.Current, this) || !ReferenceEquals(Game.Current, ownedGame) || Mission.Current != null)
                         throw new InvalidOperationException("Standalone game ownership changed while loading director templates.");
+                    var sceneFile = InspectScene(_options, _checkedFile);
                     var record = GameDirectorScenarioAdapter.CreateInitializer(_options);
                     MissionState.OpenNew(StandaloneMissionName, record, mission => GameDirectorScenarioAdapter.CreateBehaviors(mission, _options).Concat(new MissionBehavior[]
                     {
@@ -201,7 +236,7 @@ namespace BannerlordAnimationRender
                         ViewCreator.CreateMissionLeaveView(),
                         ViewCreator.CreateMissionSpectatorControlView(mission)
                     }).ToArray(), true, true);
-                    SubModule.Log("Standalone director mission opened; scene=" + _sceneName + "; no_campaign_save=true");
+                    SubModule.Log("Standalone director mission requested; scene=" + sceneFile.SceneName + "; no_campaign_save=true");
                 }
                 catch (Exception error)
                 {

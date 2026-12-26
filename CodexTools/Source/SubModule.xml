@@ -2,25 +2,15 @@
 <Module>
   <Name value="Bannerlord Director" />
   <Id value="BannerlordAnimationRender" />
-  <Version value="v0.8.12" />
+  <Version value="v0.9.4" />
   <SingleplayerModule value="true" />
   <MultiplayerModule value="false" />
   <DependedModules>
-    <DependedModule Id="Bannerlord.Harmony" DependentVersion="v2.4.2.248" />
-    <DependedModule Id="Bannerlord.ButterLib" DependentVersion="v2.12.0" />
-    <DependedModule Id="Bannerlord.UIExtenderEx" DependentVersion="v3.0.3" />
-    <DependedModule Id="Bannerlord.MBOptionScreen" DependentVersion="v5.13.1" />
     <DependedModule Id="Native" />
     <DependedModule Id="SandBoxCore" />
     <DependedModule Id="CustomBattle" />
     <DependedModule Id="Sandbox" />
   </DependedModules>
-  <DependedModuleMetadatas>
-    <DependedModuleMetadata id="Bannerlord.Harmony" order="LoadBeforeThis" version="v2.4.2.248" />
-    <DependedModuleMetadata id="Bannerlord.ButterLib" order="LoadBeforeThis" version="v2.12.0" />
-    <DependedModuleMetadata id="Bannerlord.UIExtenderEx" order="LoadBeforeThis" version="v3.0.3" />
-    <DependedModuleMetadata id="Bannerlord.MBOptionScreen" order="LoadBeforeThis" version="v5.13.1" />
-  </DependedModuleMetadatas>
   <SubModules>
     <SubModule>
       <Name value="Bannerlord Director" />

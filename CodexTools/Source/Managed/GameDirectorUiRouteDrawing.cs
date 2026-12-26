@@ -43,7 +43,7 @@ namespace BannerlordAnimationRender
         [DataSourceProperty] public int RoutePointCount { get { return DrawingPoints.Count; } }
         [DataSourceProperty] public string RouteDrawingHint
         {
-            get { return DrawingRoute ? (_drawingCameraRoute ? "镜头路线 " : "人物路线 ") + DrawingPoints.Count + "/64 · 左键加点 · Ctrl+Z 或 Backspace 撤点 · Enter 完成 · Esc 取消"
+            get { return DrawingRoute ? (_drawingCameraRoute ? "镜头路线 " : "人物路线 ") + DrawingPoints.Count + "/64 · 左键加点 · Ctrl+Z 或 Backspace 撤点 · 空格或 Enter 完成 · Esc 取消"
                 : (ShowingCameraRoute ? "镜头路线 " : "人物路线 ") + DrawingPoints.Count + "/64 个点"; }
         }
         public void ExecuteDrawRoute() { BeginRouteDrawing(false, false); }
@@ -54,7 +54,10 @@ namespace BannerlordAnimationRender
         {
             if (_drawingRoute && _drawingCameraRoute == cameraRoute) { Status = RouteDrawingHint; return; }
             if (_drawingRoute) ExecuteCancelRoute();
+            if (cameraRoute && !CameraPage) ExecuteCameraPage();
+            if (!cameraRoute && !RoutePage) ExecuteRoutePage();
             Send(new GameDirectorCommand { Op = "cancel_tool" });
+            if (!HelpersVisible) ExecuteToggleEditorHelpers();
             _drawingCameraRoute = cameraRoute; _drawingRoute = true; MarkScenePointerHandled();
             _beforeDrawingPoints = DrawingPoints.Select(p => (float[])p.Clone()).ToArray(); _beforeDrawingPath = Id("path");
             _beforeDrawingPathName = Name("path", "点画地面路线");
@@ -95,16 +98,17 @@ namespace BannerlordAnimationRender
             RefreshControls(); NotifyRouteDrawing(); Status = "已取消本次画线，恢复之前的路线。";
         }
         private void NotifyRouteDrawing()
-        { OnPropertyChanged("DrawingRoute"); OnPropertyChanged("RoutePointCount"); OnPropertyChanged("RouteDrawingHint"); OnPropertyChanged("CameraRouteSummary"); NotifySceneTool(); }
+        { OnPropertyChanged("DrawingRoute"); OnPropertyChanged("RoutePointCount"); OnPropertyChanged("RouteDrawingHint"); OnPropertyChanged("CameraRouteSummary"); NotifySceneTool(); NotifyWorkflow(); }
         private static bool ValidRoutePoint(float[] p)
         { return p != null && p.Length == 3 && p.All(v => !float.IsNaN(v) && !float.IsInfinity(v) && Math.Abs(v) <= 1000000); }
-        public void ClearRouteOverlay() { RouteOverlay.Clear(); }
+        public void ClearRouteOverlay() { if (RouteOverlay.Count != 0) RouteOverlay.Clear(); }
 
         // project returns pixel X/Y and positive depth for points in front of
         // the camera. Projection itself stays in MissionView on the game thread.
         public void RefreshRouteOverlay(Func<float[], float[]> project, float width, float height, float inverseScale)
         {
             if (project == null || !FinitePositive(width) || !FinitePositive(height) || !FinitePositive(inverseScale)
+                || (!_drawingRoute && !RoutePage && !(CameraPage && CameraUsesPath))
                 || PickerVisible || OutputVisible || CharacterComposerVisible || (!ShowingCameraRoute && !string.IsNullOrEmpty(Id("path"))))
             { ClearRouteOverlay(); return; }
             var projected = DrawingPoints.Select(p => project(p)).ToArray(); int used = 0;

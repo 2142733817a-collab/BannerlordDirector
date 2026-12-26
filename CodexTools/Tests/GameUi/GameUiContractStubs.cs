@@ -17,13 +17,13 @@ namespace BannerlordAnimationRender
         public GameDirectorResourcePage ReadResources(string kind, int offset, int limit, string search = null, int actorId = 0) { throw new NotSupportedException(); }
         public string Enqueue(GameDirectorCommand command) { throw new NotSupportedException(); }
         public bool TryReadGroundPosition(MissionScreen screen, Vec2 normalized, out float[] position) { position = null; throw new NotSupportedException(); }
-        public void TryGroundClick(MissionScreen screen, Vec2 normalized) { throw new NotSupportedException(); }
-        public void ApplyCamera(MissionScreen screen, float dt, Vec2 look, Vec3 movement) { throw new NotSupportedException(); }
+        public bool TryGroundClick(MissionScreen screen, Vec2 normalized) { throw new NotSupportedException(); }
+        public void ApplyCamera(MissionScreen screen, float dt, Vec2 look, Vec3 movement, GameDirectorCameraGesture gesture = default(GameDirectorCameraGesture)) { throw new NotSupportedException(); }
         public void SuspendDirector(MissionScreen screen) { throw new NotSupportedException(); }
         public float[][] ReadSelectedActorMarker() { return null; }
         public bool HasPendingSceneTool { get { return false; } }
         internal bool AwaitingGroundPlacement { get { return false; } }
-        public GameDirectorGizmoTarget ReadGizmoTarget() { throw new NotSupportedException(); }
+        public GameDirectorGizmoTarget ReadGizmoTarget(bool constrained = false) { throw new NotSupportedException(); }
         public bool IsGizmoDragging { get { return false; } }
         public void BeginGizmoDrag(int actorId) { throw new NotSupportedException(); }
         public void PreviewGizmoDrag(float[] position, float yaw) { throw new NotSupportedException(); }
@@ -48,18 +48,16 @@ namespace BannerlordAnimationRender
         public static string[] GetSceneNames() { throw new NotSupportedException(); }
         public static void StartStandaloneScene(string name) { throw new NotSupportedException(); }
         public static void StartStandaloneScene(GameDirectorScenarioOptions options) { throw new NotSupportedException(); }
+        public static string StartStandaloneScene(GameDirectorScenarioOptions options, Action closePicker) { throw new NotSupportedException(); }
     }
     public static class GameDirectorScenarioCatalog
     {
-        public static GameDirectorScenarioDescriptor Classify(string name) { return new GameDirectorScenarioDescriptor { SceneName = name, SupportsWallLevels = name.StartsWith("town_", StringComparison.Ordinal) || name.StartsWith("castle_", StringComparison.Ordinal), Kind = name.StartsWith("battle_terrain_", StringComparison.Ordinal) ? "battle" : name.StartsWith("town_", StringComparison.Ordinal) ? "town" : name.StartsWith("castle_", StringComparison.Ordinal) ? "castle" : name.StartsWith("village_", StringComparison.Ordinal) ? "village" : "scene" }; }
+        public static GameDirectorScenarioDescriptor Classify(string name) { return new GameDirectorScenarioDescriptor { SceneName = name, SupportsSiege = name.StartsWith("sturgia_castle_", StringComparison.Ordinal), SupportsWallLevels = name.StartsWith("sturgia_castle_", StringComparison.Ordinal) || name.StartsWith("town_", StringComparison.Ordinal) || name.StartsWith("castle_", StringComparison.Ordinal), Kind = name.StartsWith("battle_terrain_", StringComparison.Ordinal) ? "battle" : name.StartsWith("town_", StringComparison.Ordinal) ? "town" : (name.StartsWith("castle_", StringComparison.Ordinal) || name.StartsWith("sturgia_castle_", StringComparison.Ordinal)) ? "castle" : (name.StartsWith("village_", StringComparison.Ordinal) || name=="sturgia_village_k") ? "village" : "scene" }; }
     }
-    public static class GameDirectorFramework
+    internal sealed class GameDirectorMissionEntry
     {
-        public static TaleWorlds.InputSystem.GameKeyContext GetHotKeyCategory() { throw new NotSupportedException(); }
-        public static bool IsOpenKeyPressed(TaleWorlds.InputSystem.IInputContext input) { throw new NotSupportedException(); }
-    }
-    public static class GameDirectorDefaults
-    {
-        public static GameDirectorDefaultValues Read() { return GameDirectorSettingsPolicy.Normalize(new GameDirectorDefaultValues()); }
+        internal void Bind(MissionScreen screen) { throw new NotSupportedException(); }
+        internal void Unbind() { throw new NotSupportedException(); }
+        internal bool IsOpenKeyPressed(TaleWorlds.InputSystem.IInputContext input) { throw new NotSupportedException(); }
     }
 }

@@ -4,15 +4,13 @@ using TaleWorlds.MountAndBlade;
 
 namespace BannerlordAnimationRender
 {
-    // AnimationPoint uses CampaignAgentComponent even outside a campaign: its
-    // navigator owns the tools/props attached to the user's bones. Reuse that
-    // native storage and stop-use lifecycle, without starting campaign AI.
+    // Keep the native per-agent store for visual props without starting the
+    // campaign AI or assigning an NPC to an AnimationPoint's use state.
     internal sealed class GameDirectorActivityComponent : CampaignAgentComponent
     {
         private GameDirectorActivityComponent(Agent agent) : base(agent)
         {
-            // Publish the component only after its navigator is ready. A paired
-            // point can access it on the very first scene-script tick.
+            // Attach the navigator before the first ambient tick.
             CreateAgentNavigator();
         }
 
@@ -31,7 +29,7 @@ namespace BannerlordAnimationRender
 
         public override void OnTick(float dt)
         {
-            // GameDirectorScenarioLogic ticks the usable-machine AI exactly once.
+            // GameDirectorScenarioLogic drives movement and activities.
             // base.OnTick would enter AgentNavigator.Tick -> ConversationAgents,
             // which requires Campaign.Current and is unsafe in this mission.
         }

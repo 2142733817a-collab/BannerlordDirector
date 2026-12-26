@@ -44,6 +44,7 @@ namespace BannerlordAnimationRender
             internal bool LoopAction;
             internal bool Owned, HoldPosition;
             internal AgentControllerType OriginalController;
+            internal float OriginalSpeedLimit = -1f;
             internal float ActionElapsed, ActionDuration, ActionSpeed = 1;
         }
         public static GameDirectorRuntime For(Mission mission)
@@ -98,8 +99,8 @@ namespace BannerlordAnimationRender
             {
                 foreach (Actor actor in _actors.Values.ToArray())
                 {
-                    if (!actor.Agent.IsActive()) { actor.Route = null; continue; }
-                    try { AdvanceActor(actor, Math.Min(dt, 10)); } catch (Exception ex) { StopRoute(actor); _status = "人物执行已停止：" + ex.Message; }
+                    if (!actor.Agent.IsActive()) { StopRoute(actor); StopAction(actor); continue; }
+                    try { AdvanceActor(actor, Math.Min(dt, 10)); } catch (Exception ex) { StopRoute(actor); if (!string.IsNullOrEmpty(actor.ActionId)) StopAction(actor); _status = "人物执行已停止：" + ex.Message; }
                 }
                 AdvanceCameraPlan(Math.Min(dt, 10));
             }
@@ -142,7 +143,6 @@ namespace BannerlordAnimationRender
             if (c.Op == "studio_battle_start") ReleaseAllActorPositionHolds();
         }
         private Actor RequireActor(int id) { Actor actor; if (!_actors.TryGetValue(id, out actor) || !actor.Agent.IsActive()) throw new ArgumentException("请先选择本会话中仍有效的人物。"); return actor; }
-        public bool IsAgentDirected(Agent agent) { return !_disposed && _actors.Values.Any(a => ReferenceEquals(a.Agent, agent) && (a.Route != null || !string.IsNullOrEmpty(a.ActionId))); }
         private void SpawnActor(string id, string[] overrides, Vec3 position, GameDirectorCharacterAppearance appearance = null)
         {
             if (_actors.Count >= 64) throw new InvalidOperationException("单个导演会话最多64个人物。 ");
@@ -207,6 +207,7 @@ namespace BannerlordAnimationRender
         {
             AssertThread(); if (_disposed) return;
             CancelGizmoDrag(); ReleaseAllActorPositionHolds();
+            if (_filmCamera != null) { _cameraBank?.StopAll(); FinishFilm(); }
             _suspended = true; _pendingPlacement = null; _transformActorId = 0;
             _battlePlacement = null; _placementOptions = null;
             // Closing the UI also invalidates commands it queued earlier in this
@@ -221,7 +222,7 @@ namespace BannerlordAnimationRender
         private void ResumeControl()
         {
             _suspended = false;
-            foreach (Actor actor in _actors.Values) if (actor.Agent.IsActive() && actor.Route != null && actor.Route.Mode == "nav") { actor.Agent.Controller = AgentControllerType.AI; actor.Route.TargetIssued = false; }
+            foreach (Actor actor in _actors.Values) if (actor.Route != null && actor.Route.Mode == "nav" && GameDirectorNpcControl.CanDirect(_mission, actor.Agent)) { actor.Agent.Controller = AgentControllerType.AI; actor.Route.TargetIssued = false; }
         }
         public void DisposeSession()
         {
@@ -230,6 +231,7 @@ namespace BannerlordAnimationRender
             catch (Exception error) { SubModule.Log("Gizmo cleanup failed: " + error); }
             try
             {
+                if (_filmCamera != null && IsLive && _mission.CurrentState != Mission.State.Over) FinishFilm();
                 try { _cameraBank?.Dispose(); } catch (Exception error) { SubModule.Log("Recording cleanup failed: " + error); }
                 _cameraBank = null; _armedRoutes.Clear(); _studioClock.Stop();
                 try { RemoveOwnTimeRequest(); }

@@ -39,15 +39,15 @@ namespace BannerlordAnimationRender
         {
             if (mission == null) throw new ArgumentNullException("mission");
             var copy = options.Copy();
+            var scenario = new GameDirectorScenarioLogic(copy, true);
             if (copy.IsSiege)
             {
-                // Empty damage array deliberately leaves every wall intact. Native
-                // assault/sally-out scene object selection is reused, not patched.
-                yield return new SiegeMissionPreparationHandler(false, false, new float[0], false);
+                if (copy.Film != null && copy.Film.Breached) yield return new GameDirectorFilmSiege(scenario, copy.Film);
+                else yield return new SiegeMissionPreparationHandler(false, false, new float[0], false);
             }
             yield return new AgentHumanAILogic();
-            if (copy.IsBattle) yield return new BattlePowerCalculationLogic();
-            yield return new GameDirectorScenarioLogic(copy, true);
+            if (copy.IsBattle) yield return new GameDirectorBattlePower();
+            yield return scenario;
             if (!copy.IsBattle && GameDirectorNativeSceneLife.IsArena(copy.SceneName, GameDirectorScenarioCatalog.Classify(copy.SceneName).LocationId))
                 yield return new GameDirectorArenaLife();
         }
@@ -65,9 +65,8 @@ namespace BannerlordAnimationRender
     }
 
     // Independent missions use real native agents, formations, Team AI, navigation
-    // and scene usable objects. Campaign mission entry only changes readable scene
-    // time; its original NPC, team, main-agent and save lifecycle stays in charge.
-    public sealed class GameDirectorScenarioLogic : MissionLogic
+    // and authored activity data. A campaign retains its NPCs, teams and lighting.
+    public sealed partial class GameDirectorScenarioLogic : MissionLogic
     {
         private GameDirectorScenarioOptions _options;
         private readonly bool _standalone;
@@ -76,12 +75,15 @@ namespace BannerlordAnimationRender
         private readonly Queue<SpawnRequest> _spawnQueue = new Queue<SpawnRequest>();
         private readonly List<Vec3> _ambientPoints = new List<Vec3>();
         private readonly List<UsableMachine> _ambientMachines = new List<UsableMachine>();
-        private readonly HashSet<Agent> _directedAgents = new HashSet<Agent>();
+        private readonly Dictionary<Agent, GameDirectorNpcControl> _directedAgents = new Dictionary<Agent, GameDirectorNpcControl>();
+        private readonly Dictionary<StandingPoint, GameDirectorAmbientActivity> _occupied = new Dictionary<StandingPoint, GameDirectorAmbientActivity>();
         private Team _attackerTeam, _defenderTeam;
+        private GameDirectorTeamTactics _attackerTactics, _defenderTactics;
         private bool _started, _running, _ended, _sceneTeamsReady, _teamsReady;
         private string _message = "进入后配置环境；双方阵地可点击任意有效地面。";
         private sealed class SpawnRequest { internal BasicCharacterObject Character; internal Vec3 Position; internal Vec2 Direction; internal bool Civilian, Leader; internal Team Team; internal int Serial; internal string Role; internal UsableMachine WorkPlace; }
-        private sealed class Civilian { internal Agent Agent; internal int Point; internal float ThinkTime, MoveTime; internal UsableMachine Machine, WorkPlace; internal UsableMachineAIBase MachineAI; }
+        private sealed class Civilian { internal Agent Agent; internal int Point; internal float ThinkTime; internal UsableMachine WorkPlace; internal GameDirectorAmbientActivity Activity; }
+        internal long OptionsRevision { get; private set; }
         public bool IsStandalone { get { return _standalone; } }
         public GameDirectorScenarioOptions Options { get { return _options.Copy(); } }
         public GameDirectorScenarioLogic(GameDirectorScenarioOptions options, bool standalone) { _options = options.Copy(); _standalone = standalone; }
@@ -111,7 +113,14 @@ namespace BannerlordAnimationRender
                 SubModule.Log("Director initial environment update failed: " + error);
                 _message = sceneMessage + " 环境设置尚未应用：" + error.Message + "；可在环境面板中重新应用。";
             }
-            if (!_options.IsBattle && _options.AmbientNpcs) PrepareAmbientNpcs();
+            if (Film != null)
+            {
+                // The engine calls scene-object AfterMissionStart after all
+                // behaviors' AfterStart. Wait for that before preparing the film.
+                _initialFilmStagePending = _filmBlock == null;
+                _message = _filmBlock ?? "正在等待城堡和人物资源就绪。";
+            }
+            else if (!_options.IsBattle && _options.AmbientNpcs) PrepareAmbientNpcs();
         }
         public void ApplyEnvironment(GameDirectorScenarioOptions requested)
         {
@@ -120,6 +129,7 @@ namespace BannerlordAnimationRender
             bool refreshAmbient = _standalone && !_options.IsBattle && (copy.AmbientNpcs != _options.AmbientNpcs || copy.AmbientNpcCount != _options.AmbientNpcCount);
             _options.TimeOfDay = copy.TimeOfDay; _options.Season = copy.Season;
             _options.AmbientNpcs = copy.AmbientNpcs; _options.AmbientNpcCount = copy.AmbientNpcCount;
+            OptionsRevision++;
             _message = environmentMessage;
             if (refreshAmbient) { ClearAmbient(); if (_options.AmbientNpcs) PrepareAmbientNpcs(); }
         }
@@ -131,8 +141,32 @@ namespace BannerlordAnimationRender
         public void SetAgentDirected(Agent agent, bool directed)
         {
             if (agent == null) return;
-            if (directed) { _directedAgents.Add(agent); var civilian = _civilians.FirstOrDefault(c => ReferenceEquals(c.Agent, agent)); if (civilian != null) ReleaseMachine(civilian); }
-            else _directedAgents.Remove(agent);
+            if (!directed) { ReleaseAgent(agent, !_ended); return; }
+            RequireLive();
+            if (!GameDirectorNpcControl.CanDirect(Mission, agent))
+                throw new InvalidOperationException("无法接管玩家、其他场景或已离场的人物。");
+            if (_directedAgents.ContainsKey(agent)) return;
+            if (_standalone)
+            {
+                var civilian = _civilians.FirstOrDefault(c => ReferenceEquals(c.Agent, agent));
+                if (civilian != null) ReleaseActivity(civilian);
+            }
+            _directedAgents.Add(agent, _standalone ? null : GameDirectorNpcControl.Acquire(Mission, agent));
+        }
+        private void ReleaseAgent(Agent agent, bool resume)
+        {
+            GameDirectorNpcControl control;
+            if (!_directedAgents.TryGetValue(agent, out control)) return;
+            _directedAgents.Remove(agent);
+            control?.Release(resume);
+        }
+        public override void OnAgentRemoved(Agent affectedAgent, Agent affectorAgent, AgentState agentState, KillingBlow killingBlow)
+        {
+            base.OnAgentRemoved(affectedAgent, affectorAgent, agentState, killingBlow);
+            if (affectedAgent == null) return;
+            ReleaseAgent(affectedAgent, false);
+            var civilian = _civilians.FirstOrDefault(c => ReferenceEquals(c.Agent, affectedAgent));
+            if (civilian != null) ReleaseActivity(civilian);
         }
         public void SetDeploymentPlan(GameDirectorBattleSide attacker, GameDirectorBattleSide defender)
         {
@@ -141,6 +175,7 @@ namespace BannerlordAnimationRender
             if (a.Position != null) { ValidGround(new Vec3(a.Position[0], a.Position[1], a.Position[2])); BuildBattleRequests(a); }
             if (d.Position != null) { ValidGround(new Vec3(d.Position[0], d.Position[1], d.Position[2])); BuildBattleRequests(d); }
             _options.Attacker = a; _options.Defender = d;
+            OptionsRevision++;
             _message = "阵地已保存。指定双方位置并配置兵种后，点击生成双方队伍。";
         }
         public void ConfigureBattle(GameDirectorBattleSide attacker, GameDirectorBattleSide defender)
@@ -154,6 +189,7 @@ namespace BannerlordAnimationRender
             // removing previous actors. No vanilla deployment rectangle is consulted.
             var aRequests = BuildBattleRequests(a); var dRequests = BuildBattleRequests(d);
             ClearBattle(); EnsureBattleTeams(); _options.Attacker = a; _options.Defender = d;
+            OptionsRevision++;
             foreach (var request in aRequests) { request.Team = _attackerTeam; _spawnQueue.Enqueue(request); }
             foreach (var request in dRequests) { request.Team = _defenderTeam; _spawnQueue.Enqueue(request); }
             _message = "双方配置已验证；正在分帧生成并布阵。布阵完成前不会开始战斗。";
@@ -164,27 +200,43 @@ namespace BannerlordAnimationRender
             if (_spawnQueue.Count > 0) throw new InvalidOperationException("正在生成队伍，请等待布阵完成。");
             if (!_attackerAgents.Any(a => a.IsActive()) || !_defenderAgents.Any(a => a.IsActive())) throw new InvalidOperationException("请先配置并生成双方队伍。");
             _attackerTeam.SetIsEnemyOf(_defenderTeam, true); _defenderTeam.SetIsEnemyOf(_attackerTeam, true);
-            foreach (Agent agent in _attackerAgents.Concat(_defenderAgents)) if (agent.IsActive()) agent.Controller = AgentControllerType.AI;
-            ApplyStrategy(_attackerTeam, _options.Attacker); ApplyStrategy(_defenderTeam, _options.Defender);
+            // Use the same wake-up steps as native battle deployment. These
+            // teams are owned by this standalone mission only.
+            Mission.AllowAiTicking = true;
+            Mission.DisableDying = false;
+            foreach (Agent agent in _attackerAgents.Concat(_defenderAgents)) WakeBattleActor(agent);
+            if (Film != null && _filmPrepared)
+            {
+                _attackerTactics.DirectFilm(_options.Attacker.Strategy == "attack");
+                _defenderTactics.DirectFilm(_options.Defender.Strategy == "attack");
+                SubModule.Log("Film battle started; scene=" + _options.SceneName);
+                _filmPrepared = false;
+            }
+            else { ApplyStrategy(_attackerTactics, _options.Attacker); ApplyStrategy(_defenderTactics, _options.Defender); }
             _running = true; _message = "战斗已启动，双方按指定进攻／防守策略运行。";
         }
         public void StopBattle()
         {
             RequireLive(); if (!_standalone) throw new InvalidOperationException("不能暂停原游戏队伍的 AI。");
+            FinishFilmBattle();
             _running = false;
             if (_attackerTeam != null && _defenderTeam != null) { _attackerTeam.SetIsEnemyOf(_defenderTeam, false); _defenderTeam.SetIsEnemyOf(_attackerTeam, false); }
-            foreach (Agent agent in _attackerAgents.Concat(_defenderAgents)) if (agent.IsActive()) { agent.DisableScriptedMovement(); agent.Controller = AgentControllerType.None; }
-            foreach (Team team in new[] { _attackerTeam, _defenderTeam }) if (team != null) foreach (Formation formation in team.FormationsIncludingSpecialAndEmpty) { formation.SetControlledByAI(false); formation.SetMovementOrder(MovementOrder.MovementOrderStop); }
+            foreach (Agent agent in _attackerAgents.Concat(_defenderAgents)) PauseBattleActor(agent);
+            _attackerTactics?.Hold(); _defenderTactics?.Hold();
             _message = "导演战斗已停止；双方人物保留在当前位置。";
         }
         public void ClearBattle()
         {
             RequireLive(); if (!_standalone) throw new InvalidOperationException("不能清除原游戏队伍。");
-            _running = false; RemoveQueued(false);
+            FinishFilmBattle();
+            _running = false; _filmPrepared = false; RemoveQueued(false);
             if (_attackerTeam != null && _defenderTeam != null) { _attackerTeam.SetIsEnemyOf(_defenderTeam, false); _defenderTeam.SetIsEnemyOf(_attackerTeam, false); }
+            // Fade-out can span team ticks. Leave the existing controllers on
+            // a safe standby option for outgoing actors and the next take.
+            _attackerTactics?.Hold(); _defenderTactics?.Hold();
             foreach (Agent agent in _attackerAgents.Concat(_defenderAgents)) { _directedAgents.Remove(agent); if (agent.IsActive()) agent.FadeOut(true, true); }
             _attackerAgents.Clear(); _defenderAgents.Clear();
-            foreach (Team team in new[] { _attackerTeam, _defenderTeam }) if (team != null) { team.GeneralAgent = null; team.ClearTacticOptions(); foreach (Formation formation in team.FormationsIncludingSpecialAndEmpty) formation.SetControlledByAI(false); }
+            foreach (Team team in new[] { _attackerTeam, _defenderTeam }) if (team != null) team.GeneralAgent = null;
             _message = "已移除导演创建的战斗人物。";
         }
         private void EnsureSceneTeams()
@@ -204,20 +256,18 @@ namespace BannerlordAnimationRender
         {
             if (_teamsReady) return;
             EnsureSceneTeams();
-            if (_options.IsSiege)
-            {
-                Mission.MissionTeamAIType = Mission.MissionTeamAITypeEnum.Siege;
-                _attackerTeam.AddTeamAI(new TeamAISiegeAttacker(Mission, _attackerTeam, 5, 1));
-                _defenderTeam.AddTeamAI(new TeamAISiegeDefender(Mission, _defenderTeam, 5, 1));
-            }
-            else
-            {
-                Mission.MissionTeamAIType = Mission.MissionTeamAITypeEnum.FieldBattle;
-                _attackerTeam.AddTeamAI(new TeamAIGeneral(Mission, _attackerTeam));
-                _defenderTeam.AddTeamAI(new TeamAIGeneral(Mission, _defenderTeam));
-            }
-            foreach (Team team in new[] { _attackerTeam, _defenderTeam }) foreach (Formation formation in team.FormationsIncludingSpecialAndEmpty) formation.SetControlledByAI(false);
+            bool siege = _options.IsSiege && Film == null;
+            Mission.MissionTeamAIType = siege ? Mission.MissionTeamAITypeEnum.Siege : Mission.MissionTeamAITypeEnum.FieldBattle;
+            if (_attackerTactics == null)
+                _attackerTactics = new GameDirectorTeamTactics(_attackerTeam, siege
+                    ? (TeamAIComponent)new TeamAISiegeAttacker(Mission, _attackerTeam, 5, 1)
+                    : new TeamAIGeneral(Mission, _attackerTeam));
+            if (_defenderTactics == null)
+                _defenderTactics = new GameDirectorTeamTactics(_defenderTeam, siege
+                    ? (TeamAIComponent)new TeamAISiegeDefender(Mission, _defenderTeam, 5, 1)
+                    : new TeamAIGeneral(Mission, _defenderTeam));
             _teamsReady = true;
+            SubModule.Log("Director team AI ready; initial=TacticStop; scene=" + _options.SceneName);
         }
         private List<SpawnRequest> BuildBattleRequests(GameDirectorBattleSide side)
         {
@@ -245,31 +295,25 @@ namespace BannerlordAnimationRender
             return ground;
         }
         private static bool Finite(Vec3 p) { return GameDirectorScenarioPolicy.Finite(p.x) && GameDirectorScenarioPolicy.Finite(p.y) && GameDirectorScenarioPolicy.Finite(p.z); }
-        private void ApplyStrategy(Team team, GameDirectorBattleSide side)
+        private void ApplyStrategy(GameDirectorTeamTactics tactics, GameDirectorBattleSide side)
         {
-            team.ClearTacticOptions();
-            if (_options.IsSiege && ((team.Side == BattleSideEnum.Attacker && side.Strategy == "attack") || (team.Side == BattleSideEnum.Defender && side.Strategy == "defend")))
-            {
-                team.AddTacticOption(team.Side == BattleSideEnum.Attacker ? (TacticComponent)new TacticBreachWalls(team) : new TacticDefendCastle(team));
-                foreach (Formation formation in team.FormationsIncludingSpecialAndEmpty) formation.SetControlledByAI(true);
-                team.QuerySystem.Expire(); team.ResetTactic(); return;
-            }
-            if (side.Strategy == "attack")
-            {
-                team.AddTacticOption(new TacticCharge(team));
-                foreach (Formation formation in team.FormationsIncludingSpecialAndEmpty) formation.SetControlledByAI(true);
-                team.QuerySystem.Expire(); team.ResetTactic();
-            }
+            Team team = tactics.Team;
+            if (_options.IsSiege && Film == null && ((team.Side == BattleSideEnum.Attacker && side.Strategy == "attack") || (team.Side == BattleSideEnum.Defender && side.Strategy == "defend")))
+                tactics.Select(team.Side == BattleSideEnum.Attacker ? (TacticComponent)new TacticBreachWalls(team) : new TacticDefendCastle(team), true);
+            else if (side.Strategy == "attack")
+                tactics.Select(new TacticCharge(team), true);
             else
-            {
-                // Hold exactly the freely chosen formation position. Native
-                // DefensiveLine tactics may move to unrelated tactical markers.
-                foreach (Formation formation in team.FormationsIncludingSpecialAndEmpty) { formation.SetControlledByAI(false); formation.SetMovementOrder(MovementOrder.MovementOrderStop); }
-            }
+                tactics.Hold();
         }
         public override void OnMissionTick(float dt)
         {
             base.OnMissionTick(dt); if (_ended || Mission == null || Mission.MissionEnded || Mission.Scene == null) return;
+            if (_initialFilmStagePending)
+            {
+                _initialFilmStagePending = false;
+                try { StageFilm(); }
+                catch (Exception error) { _message = "预设布阵失败。" + error.Message; SubModule.Log("Film preflight failed: " + error); }
+            }
             bool hadPendingSpawn = _spawnQueue.Count > 0;
             for (int i = 0; i < 8 && _spawnQueue.Count > 0; i++)
             {
@@ -277,11 +321,13 @@ namespace BannerlordAnimationRender
                 try { Spawn(request); }
                 catch (Exception error) { RemoveQueued(request.Civilian); SubModule.Log("Director scenario spawn failed: " + error); if (!request.Civilian) ClearBattle(); _message = "人物生成中止：" + error.Message; break; }
             }
-            if (hadPendingSpawn && !_running && _spawnQueue.Count == 0 && _attackerAgents.Count > 0 && _defenderAgents.Count > 0) _message = "双方布阵完成，可启动战斗；镜头和录像需单独配置。";
+            if (hadPendingSpawn && Film != null && _filmPrepared)
+                SubModule.Log("Film staging; attackers=" + _attackerAgents.Count + "; defenders=" + _defenderAgents.Count + "; queued=" + _spawnQueue.Count);
+            if (hadPendingSpawn && !_running && _spawnQueue.Count == 0 && _attackerAgents.Count > 0 && _defenderAgents.Count > 0) _message = FilmReady ? "预设就绪。点击录制，自动切镜并采集游戏声音。" : "双方布阵完成，可启动战斗；镜头和录像需单独配置。";
             if (GameDirectorScenarioPolicy.Finite(dt) && dt > 0) foreach (Civilian civilian in _civilians.ToArray()) if (civilian.Agent.IsActive())
             {
                 try { TickCivilian(civilian, Math.Min(dt, 10)); }
-                catch (Exception error) { ReleaseMachine(civilian); civilian.Agent.DisableScriptedMovement(); civilian.ThinkTime = 15; SubModule.Log("Director ambient AI paused: " + error.Message); }
+                catch (Exception error) { ReleaseActivity(civilian); civilian.Agent.DisableScriptedMovement(); civilian.ThinkTime = 15; SubModule.Log("Director ambient AI paused: " + error.Message); }
             }
         }
         private void Spawn(SpawnRequest request)
@@ -296,7 +342,10 @@ namespace BannerlordAnimationRender
                 .ClothingColor2(request.Team != null ? request.Team.Color2 : request.Character.Culture == null ? uint.MaxValue : request.Character.Culture.Color2).CanSpawnOutsideOfMissionBoundary(false);
             if (request.Team != null) build.Team(request.Team).Formation(request.Team.GetFormation(request.Character.DefaultFormationClass));
             if (request.Civilian) build.Monster(TaleWorlds.Core.FaceGen.GetMonsterWithSuffix(request.Character.Race, "_settlement"));
-            Agent agent = Mission.SpawnAgent(build);
+            // Keep the ordinary civilian path. The stock troop wrapper also
+            // applies the native combat initialization missing from SpawnAgent.
+            Agent agent = request.Civilian ? Mission.SpawnAgent(build) :
+                Mission.SpawnTroopWithAgentBuildData(build, true, true);
             if (agent == null) throw new InvalidOperationException("引擎没有返回人物。");
             if (request.Civilian)
             {
@@ -321,7 +370,9 @@ namespace BannerlordAnimationRender
             {
                 (request.Team == _attackerTeam ? _attackerAgents : _defenderAgents).Add(agent);
                 if (request.Leader) request.Team.GeneralAgent = agent;
-                agent.Controller = AgentControllerType.None;
+                // Changing AI -> None tears down HumanAIComponent. Pause its
+                // decision loop during staging instead of removing the component.
+                agent.SetIsAIPaused(true);
                 if (agent.Formation != null) { agent.Formation.SetControlledByAI(false); agent.Formation.SetMovementOrder(MovementOrder.MovementOrderStop); }
             }
         }
@@ -336,7 +387,7 @@ namespace BannerlordAnimationRender
                 try { var ground = ValidGround(entity.GlobalPosition); if (_ambientPoints.All(p => p.DistanceSquared(ground) > 2)) _ambientPoints.Add(ground); } catch (ArgumentException) { }
             }
             foreach (UsableMachine machine in Mission.ActiveMissionObjects.OfType<UsableMachine>())
-                if (!(machine is SiegeWeapon) && !machine.IsDisabledForAI && !machine.IsDeactivated &&
+                if (GameDirectorAmbientActivity.Supports(machine) && !machine.IsDisabledForAI && !machine.IsDeactivated &&
                     GameDirectorNativeSceneLife.ActivityTags.Any(machine.GameEntity.HasTag)) _ambientMachines.Add(machine);
             // Author-created navmesh is also a valid independent roaming graph.
             // It does not depend on CampaignMission, LocationCharacter or MainHero.
@@ -374,37 +425,28 @@ namespace BannerlordAnimationRender
         }
         private void TickCivilian(Civilian civilian, float dt)
         {
-            // Root can enlist any scene agent for directed action/routes. Respect
-            // controller changes and clear lingering native machine membership.
-            if (_directedAgents.Contains(civilian.Agent) || !civilian.Agent.IsAIControlled) { ReleaseMachine(civilian); return; }
-            civilian.ThinkTime -= dt; civilian.MoveTime += dt;
-            if (civilian.Machine != null)
+            if (_directedAgents.ContainsKey(civilian.Agent) || !civilian.Agent.IsAIControlled) { ReleaseActivity(civilian); return; }
+            civilian.ThinkTime -= dt;
+            if (civilian.Activity != null)
             {
-                civilian.MachineAI.Tick(civilian.Agent, null, null, dt);
-                // Let native activity points finish their authored 50-320 second
-                // work/conversation loops; the former 15 second cutoff constantly
-                // interrupted these before the scene action could play normally.
-                if (civilian.MoveTime < 180 && !civilian.MachineAI.HasActionCompleted) return;
-                ReleaseMachine(civilian); civilian.Agent.DisableScriptedMovement(); civilian.ThinkTime = 3; return;
-            }
-            if (civilian.ThinkTime > 0) return;
-            if (civilian.WorkPlace != null && !civilian.WorkPlace.IsDisabledForAI && !civilian.WorkPlace.IsDeactivated)
-            {
-                if (civilian.WorkPlace.IsStandingPointAvailableForAgent(civilian.Agent))
-                {
-                    civilian.Machine = civilian.WorkPlace; civilian.MachineAI = civilian.WorkPlace.CreateAIBehaviorObject();
-                    ((IDetachment)civilian.WorkPlace).AddAgent(civilian.Agent, -1); civilian.MoveTime = 0;
-                }
-                else civilian.ThinkTime = 3;
+                if (civilian.Activity.Tick(dt)) return;
+                ReleaseActivity(civilian);
+                civilian.ThinkTime = 3;
                 return;
             }
-            if (_ambientMachines.Count > 0 && (civilian.Point % 3) == 0)
+            if (civilian.ThinkTime > 0) return;
+            if (civilian.WorkPlace != null)
+            {
+                civilian.Activity = GameDirectorAmbientActivity.TryStart(Mission, civilian.Agent, civilian.WorkPlace, _occupied);
+                if (civilian.Activity != null) return;
+            }
+            else if (_ambientMachines.Count > 0 && (civilian.Point % 3) == 0)
             {
                 var machine = _ambientMachines[(civilian.Point / 3) % _ambientMachines.Count];
-                if ((machine.GameEntity.HasTag("npc_common") || machine.GameEntity.HasTag("npc_common_limited")) && machine.IsStandingPointAvailableForAgent(civilian.Agent))
+                if (machine.GameEntity.HasTag("npc_common") || machine.GameEntity.HasTag("npc_common_limited"))
                 {
-                    civilian.Machine = machine; civilian.MachineAI = machine.CreateAIBehaviorObject();
-                    ((IDetachment)machine).AddAgent(civilian.Agent, -1); civilian.MoveTime = 0; return;
+                    civilian.Activity = GameDirectorAmbientActivity.TryStart(Mission, civilian.Agent, machine, _occupied);
+                    if (civilian.Activity != null) return;
                 }
             }
             civilian.Point = (civilian.Point + 1) % _ambientPoints.Count;
@@ -416,16 +458,25 @@ namespace BannerlordAnimationRender
             if (sourceWorld.GetNavMesh() == UIntPtr.Zero || targetWorld.GetNavMesh() == UIntPtr.Zero || sourceFace.FaceIndex < 0 || targetFace.FaceIndex < 0 ||
                 !Mission.Scene.DoesPathExistBetweenFaces(sourceFace.FaceIndex, targetFace.FaceIndex, false)) { civilian.ThinkTime = 2; return; }
             civilian.Agent.SetScriptedPosition(ref targetWorld, false);
-            civilian.MoveTime = 0; civilian.ThinkTime = 8 + civilian.Point % 8;
+            civilian.ThinkTime = 8 + civilian.Point % 8;
         }
-        private static void ReleaseMachine(Civilian civilian)
+        private static void ReleaseActivity(Civilian civilian)
         {
-            if (civilian.Machine == null) return;
-            ((IDetachment)civilian.Machine).RemoveAgent(civilian.Agent); civilian.Machine = null; civilian.MachineAI = null;
+            var activity = civilian.Activity;
+            civilian.Activity = null;
+            activity?.Release();
         }
         private void ClearAmbient()
         {
-            RemoveQueued(true); foreach (Civilian civilian in _civilians) { _directedAgents.Remove(civilian.Agent); ReleaseMachine(civilian); if (civilian.Agent.IsActive()) civilian.Agent.FadeOut(true, true); } _civilians.Clear();
+            RemoveQueued(true);
+            foreach (Civilian civilian in _civilians)
+            {
+                ReleaseAgent(civilian.Agent, false);
+                ReleaseActivity(civilian);
+                if (civilian.Agent.IsActive()) civilian.Agent.FadeOut(true, true);
+            }
+            _civilians.Clear();
+            _occupied.Clear();
         }
         private void RemoveQueued(bool civilian)
         {
@@ -437,7 +488,14 @@ namespace BannerlordAnimationRender
         }
         protected override void OnEndMission()
         {
-            RestoreExistingEnvironment(); _ended = true; _spawnQueue.Clear(); _civilians.Clear(); _directedAgents.Clear(); _attackerAgents.Clear(); _defenderAgents.Clear(); base.OnEndMission();
+            RestoreExistingEnvironment();
+            _ended = true;
+            _engagement = null; _guidedCast.Clear();
+            foreach (var control in _directedAgents.Values) control?.Release(false);
+            _directedAgents.Clear();
+            _occupied.Clear();
+            _spawnQueue.Clear(); _civilians.Clear(); _attackerAgents.Clear(); _defenderAgents.Clear();
+            base.OnEndMission();
         }
     }
 }

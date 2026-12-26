@@ -18,6 +18,14 @@ namespace BannerlordAnimationRender
     {
         private readonly Dictionary<string, GameDirectorFieldVM> _studioFields = new Dictionary<string, GameDirectorFieldVM>();
         private GameDirectorScenarioOptions _scenario;
+        private bool _recordGameAudio;
+        [DataSourceProperty] public bool RecordGameAudio { get { return _recordGameAudio; } }
+        [DataSourceProperty] public string GameAudioCaption { get { return _recordGameAudio ? "游戏声音 · 开启" : "游戏声音 · 关闭"; } }
+        public void ExecuteToggleGameAudio()
+        {
+            _recordGameAudio = !_recordGameAudio; OnPropertyChanged("RecordGameAudio"); OnPropertyChanged("GameAudioCaption");
+            Status = _recordGameAudio ? "所选镜头会录制游戏声音，不采集麦克风。" : "所选镜头仅录制画面。";
+        }
         private GameDirectorCameraDefinition[] _studioDefinitions = new GameDirectorCameraDefinition[0];
         private readonly List<GameDirectorTroopEntry> _attackRoster = new List<GameDirectorTroopEntry>(), _defendRoster = new List<GameDirectorTroopEntry>();
         private int _studioCameraId, _studioFollowActorId, _season = 1, _wallLevel;
@@ -36,6 +44,7 @@ namespace BannerlordAnimationRender
         [DataSourceProperty] public bool IsStandaloneScenario { get { return _state != null && _state.IsStandaloneScenario; } }
         [DataSourceProperty] public bool IsBattleScene { get { return _scenario != null && _scenario.IsBattle && IsStandaloneScenario; } }
         [DataSourceProperty] public bool CameraUsesActor { get { return Id("shot_mode") == "third" || Id("shot_mode") == "first"; } }
+        [DataSourceProperty] public bool CameraUsesDistance { get { return Id("shot_mode") == "third"; } }
         [DataSourceProperty] public bool CameraUsesPath { get { return Id("shot_mode") == "path"; } }
         [DataSourceProperty] public bool RecordingUsesTime { get { return Id("record_trigger") == "delay" || Id("record_trigger") == "timed"; } }
         [DataSourceProperty] public bool RecordingUsesProximity { get { return Id("record_trigger") == "proximity"; } }
@@ -49,7 +58,7 @@ namespace BannerlordAnimationRender
             {
                 var camera = _studioDefinitions.FirstOrDefault(c => c.Id == _studioCameraId);
                 if (camera != null) return "所选镜头  " + camera.Id + " · " + camera.Name;
-                return _studioDefinitions.Length == 0 ? "还没有镜头，请先在镜头页添加。" : "请选择要录制的镜头。";
+                return _studioDefinitions.Length == 0 ? "还没保存手动镜头。" : "请在镜头列表中选择一个机位。";
             }
         }
         private void Field(MBBindingList<GameDirectorFieldVM> list, string key, string label, string value) { var field = new GameDirectorFieldVM(label, value); _studioFields.Add(key, field); list.Add(field); }
@@ -62,8 +71,8 @@ namespace BannerlordAnimationRender
             _ids["shot_mode"] = "fixed"; _ids["record_trigger"] = "on_start"; _ids["route_trigger"] = "proximity";
             _ids["attack_strategy"] = "attack"; _ids["defend_strategy"] = "defend";
             Field(SceneFields, "hour", "时间（0–23.99 小时）", "12");
-            Field(SceneFields, "npc", "独立城镇环境 NPC 数量（0–64）", "24");
-            Field(BattleFields, "troop_count", "添加兵种的数量（每方最多 256）", "20");
+            Field(SceneFields, "npc", "独立城镇人数（0–64）", "24");
+            Field(TroopCountFields, "troop_count", "每次添加人数", "20");
             Field(BattleFields, "attack_pos", "进攻方位置 x,y,z（也可点地面）", "");
             Field(BattleFields, "defend_pos", "防守方位置 x,y,z（也可点地面）", "");
             Field(BattleFields, "attack_angle", "进攻方朝向（角度）", "0");
@@ -72,10 +81,11 @@ namespace BannerlordAnimationRender
             Field(CameraFields, "position", "镜头位置 x,y,z（留空取当前视角）", "");
             Field(CameraFields, "target", "镜头注视点 x,y,z（留空取当前视角）", "");
             Field(CameraFields, "fov", "视野角度（10–120）", GameDirectorDefaults.Read().DefaultFieldOfView.ToString(CultureInfo.InvariantCulture));
+            Field(CameraFields, "follow_distance", "跟随距离（米）", GameDirectorDefaults.Read().FollowDistance.ToString(CultureInfo.InvariantCulture));
             Field(CameraFields, "resolution", "分辨率（宽x高）", "1280x720");
             Field(CameraFields, "fps", "帧率（1–60）", "30");
             Field(CameraFields, "duration", "录像时长（秒）", "30");
-            Field(CameraFields, "delay", "延迟／定时起点（启动后秒数）", "0");
+            Field(CameraFields, "delay", "启动后等待（秒）", "0");
             Field(CameraFields, "radius", "人物接近的触发半径（米）", "3");
             Field(CameraFields, "center", "接近触发中心 x,y,z（留空取当前镜头）", "");
             Field(CameraFields, "path_seconds", "镜头路线完整时长（秒）", "10");
@@ -99,30 +109,33 @@ namespace BannerlordAnimationRender
         {
             StudioStatus = _state.StudioStatus ?? "";
             ScenarioSummary = _state.ScenarioSummary;
-            if (!string.IsNullOrEmpty(_state.ScenarioPayload)) {
-                var summary = GameDirectorProjectStorage.Deserialize<GameDirectorScenarioOptions>(_state.ScenarioPayload);
+            var current = string.IsNullOrEmpty(_state.ScenarioPayload) ? null :
+                GameDirectorProjectStorage.Deserialize<GameDirectorScenarioOptions>(_state.ScenarioPayload);
+            if (current != null) {
+                var summary = current;
                 string message = _state.ScenarioSummary ?? ""; int breakAt = message.IndexOf('\n');
                 string kind = summary.SceneName.StartsWith("arena_", StringComparison.Ordinal) ? "竞技场" : GameDirectorDisplayNames.Kind(summary.Kind);
                 ScenarioSummary = kind + " · " + GameDirectorDisplayNames.SceneTitle(summary.SceneName) + "\n关卡：" + summary.SceneName + (breakAt >= 0 ? message.Substring(breakAt) : "");
             }
-            if (!_studioInitialized && !string.IsNullOrEmpty(_state.ScenarioPayload))
+            if (!_studioInitialized && current != null)
             {
-                _scenario = GameDirectorProjectStorage.Deserialize<GameDirectorScenarioOptions>(_state.ScenarioPayload);
+                _scenario = current;
                 _season = _scenario.Season; _siege = _scenario.IsSiege; _wallLevel = _scenario.WallLevel;
                 _studioFields["hour"].Value = _scenario.TimeOfDay.ToString(CultureInfo.InvariantCulture);
                 _studioFields["npc"].Value = _scenario.AmbientNpcCount.ToString(CultureInfo.InvariantCulture);
                 RestoreSide(_scenario.Attacker, true); RestoreSide(_scenario.Defender, false); _studioInitialized = true;
                 if (_scenario.IsBattle || !IsStandaloneScenario) SceneFields.Remove(_studioFields["npc"]);
+                if (HasFilmPreset) OpenFilmWorkspace();
                 OnPropertyChanged("IsBattleScene"); OnPropertyChanged("IsStandaloneScenario"); RefreshControls(); RefreshStudioControls();
             }
             if (!string.IsNullOrEmpty(_state.CameraPayload)) PollCameraDefinitions(_state.CameraPayload);
-            if (_studioInitialized && !string.IsNullOrEmpty(_state.ScenarioPayload))
+            if (_studioInitialized && current != null)
             {
-                var current = GameDirectorProjectStorage.Deserialize<GameDirectorScenarioOptions>(_state.ScenarioPayload);
                 if (FormatPosition(current.Attacker.Position) != FormatPosition(_scenario.Attacker.Position)) _studioFields["attack_pos"].Value = FormatPosition(current.Attacker.Position);
                 if (FormatPosition(current.Defender.Position) != FormatPosition(_scenario.Defender.Position)) _studioFields["defend_pos"].Value = FormatPosition(current.Defender.Position);
                 _scenario = current;
             }
+            RefreshFilmStatus();
         }
         private void RestoreSide(GameDirectorBattleSide side, bool attack)
         {
@@ -137,20 +150,21 @@ namespace BannerlordAnimationRender
         {
             StudioControls.Clear(); EnvironmentControls.Clear(); BattleStrategyControls.Clear(); ShotControls.Clear(); TriggerControls.Clear(); RouteTriggerControls.Clear();
             AddStudioControl("scene", new GameDirectorUiChoiceVM(IsStandaloneScenario ? "季节：" + new[] { "春", "夏", "秋", "冬" }[_season] + "（点击切换）" : "时间和季节随原游戏场景变化", () => { if (IsStandaloneScenario) { _season = (_season + 1) % 4; RefreshStudioControls(); } }));
-            if (IsStandaloneScenario && _scenario != null && (_scenario.Kind == "town" || _scenario.Kind == "castle")) {
+            if (IsStandaloneScenario && !HasFilmPreset && _scenario != null && (_scenario.Kind == "town" || _scenario.Kind == "castle")) {
             AddStudioControl("scene", new GameDirectorUiChoiceVM("城镇攻城：" + (_siege ? "是" : "否") + "（更改需重载）", () => { _siege = !_siege; RefreshStudioControls(); }));
             AddStudioControl("scene", new GameDirectorUiChoiceVM("城墙等级：" + (_wallLevel == 0 ? "场景默认" : _wallLevel.ToString()) + "（更改需重载）", () => { _wallLevel = (_wallLevel + 1) % 4; RefreshStudioControls(); }));
             }
             if (IsBattleScene) {
-            AddStudioControl("battle", new GameDirectorUiChoiceVM("进攻方：" + RosterText(_attackRoster) + " · " + GameDirectorDisplayNames.Strategy(Id("attack_strategy")), () => Cycle("attack_strategy", new[] { "attack", "defend" })));
-            AddStudioControl("battle", new GameDirectorUiChoiceVM("防守方：" + RosterText(_defendRoster) + " · " + GameDirectorDisplayNames.Strategy(Id("defend_strategy")), () => Cycle("defend_strategy", new[] { "defend", "attack" })));
+            AddStudioControl("battle", new GameDirectorUiChoiceVM("进攻方：" + (_attackRoster.Count == 0 ? "尚未添加" : RosterText(_attackRoster)) + " · " + GameDirectorDisplayNames.Strategy(Id("attack_strategy")), () => Cycle("attack_strategy", new[] { "attack", "defend" })));
+            AddStudioControl("battle", new GameDirectorUiChoiceVM("防守方：" + (_defendRoster.Count == 0 ? "尚未添加" : RosterText(_defendRoster)) + " · " + GameDirectorDisplayNames.Strategy(Id("defend_strategy")), () => Cycle("defend_strategy", new[] { "defend", "attack" })));
             }
             AddStudioControl("shot", new GameDirectorUiChoiceVM("录像镜头：" + GameDirectorDisplayNames.Mode(Id("shot_mode")) + (Id("shot_mode") == "third" || Id("shot_mode") == "first" ? "（" + CameraActorSummary + "）" : ""), () => Cycle("shot_mode", new[] { "fixed", "third", "first", "path" })));
             AddStudioControl("trigger", new GameDirectorUiChoiceVM("录像触发：" + GameDirectorDisplayNames.Trigger(Id("record_trigger")), () => Cycle("record_trigger", new[] { "on_start", "delay", "timed", "proximity", "manual" })));
             AddStudioControl("route", new GameDirectorUiChoiceVM("人物路线触发：" + GameDirectorDisplayNames.Trigger(Id("route_trigger")), () => Cycle("route_trigger", new[] { "proximity", "delay", "timed", "on_start" })));
-            OnPropertyChanged("CameraUsesActor"); OnPropertyChanged("CameraUsesPath");
+            OnPropertyChanged("CameraUsesActor"); OnPropertyChanged("CameraUsesDistance"); OnPropertyChanged("CameraUsesPath");
             OnPropertyChanged("RecordingUsesTime"); OnPropertyChanged("RecordingUsesProximity");
             OnPropertyChanged("RouteUsesTime"); OnPropertyChanged("RouteUsesProximity");
+            RefreshWorkspaceContext();
         }
         private static string RosterText(IEnumerable<GameDirectorTroopEntry> roster) { return string.Join("；", roster.Select(t => GameDirectorDisplayNames.Resource("character", t.CharacterId) + "×" + t.Count)); }
         private void Cycle(string key, string[] values) { int i = Array.IndexOf(values, Id(key)); _ids[key] = values[(i + 1) % values.Length]; RefreshStudioControls(); }
@@ -235,9 +249,11 @@ namespace BannerlordAnimationRender
             int width, height; if (!int.TryParse(resolution[0], out width) || !int.TryParse(resolution[1], out height)) throw new ArgumentException("分辨率需要整数。");
             var saved = _studioDefinitions.FirstOrDefault(c => c.Id == _studioCameraId);
             var draft = saved == null ? new GameDirectorCameraDefinition() : saved.Copy();
+            draft.RecordGameAudio = _recordGameAudio;
             draft.Name = Value("name"); draft.Mode = Id("shot_mode");
             draft.Position = ParsePosition(Value("position")); draft.Target = ParsePosition(Value("target"));
             draft.ActorId = _studioFollowActorId; draft.Path = CopyStudioCameraPoints();
+            if (CameraUsesDistance) draft.FollowDistance = (float)Number("follow_distance", .5, 12);
             if (CameraUsesPath) draft.PathDuration = Number("path_seconds", .1, 86400);
             draft.Width = width; draft.Height = height; draft.Fps = Integer("fps", 1, 60);
             draft.Duration = Number("duration", .1, 86400); draft.Fov = Number("fov", 10, 120);
@@ -256,11 +272,13 @@ namespace BannerlordAnimationRender
         }
         private void LoadStudioCamera(GameDirectorCameraDefinition camera)
         {
+            _recordGameAudio = camera.RecordGameAudio;
             _ids["shot_mode"] = camera.Mode; _ids["record_trigger"] = camera.Trigger;
             _ids["trigger_actor"] = camera.TriggerActorId > 0 ? camera.TriggerActorId.ToString(CultureInfo.InvariantCulture) : "";
             var triggerActor = _state?.Actors?.FirstOrDefault(a => a.Id == camera.TriggerActorId);
             _names["trigger_actor"] = triggerActor != null ? ActorName(triggerActor) : camera.TriggerActorId > 0 ? "人物 " + camera.TriggerActorId : "当前选中人物";
             _studioFields["name"].Value = camera.Name; _studioFields["position"].Value = FormatPosition(camera.Position); _studioFields["target"].Value = FormatPosition(camera.Target);
+            _studioFields["follow_distance"].Value = (camera.Mode == "third" ? camera.FollowDistance : GameDirectorDefaults.Read().FollowDistance).ToString(CultureInfo.InvariantCulture);
             _studioFields["fov"].Value = camera.Fov.ToString(CultureInfo.InvariantCulture); _studioFields["resolution"].Value = camera.Width + "x" + camera.Height;
             _studioFields["fps"].Value = camera.Fps.ToString(CultureInfo.InvariantCulture); _studioFields["duration"].Value = camera.Duration.ToString(CultureInfo.InvariantCulture);
             _studioFields["delay"].Value = (camera.Trigger == "timed" ? camera.StartAt : camera.Delay).ToString(CultureInfo.InvariantCulture);

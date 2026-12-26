@@ -27,7 +27,8 @@ namespace BannerlordAnimationRender
         private bool _gizmoCapture, _gizmoSuppressLeftUntilRelease, _gizmoReleaseGuard;
         private int _gizmoActorId, _gizmoHandle = -1, _gizmoHoverHandle = -1;
         private bool _gizmoWasRotate;
-        private float[] _gizmoInitialPosition, _gizmoDragPivot;
+        private const int YawRing = 3, HorizontalPlane = 4, OnGround = 5;
+        private float[] _gizmoInitialPosition, _gizmoDragPivot, _gizmoDragAxis, _gizmoPlaneAnchor;
         private float _gizmoInitialYaw, _gizmoAnchorScalar, _gizmoPreviousAngle, _gizmoAccumulatedAngle;
         private bool GizmoInputCaptured { get { return _gizmoCapture || _gizmoSuppressLeftUntilRelease || _gizmoReleaseGuard; } }
 
@@ -49,7 +50,7 @@ namespace BannerlordAnimationRender
             finally
             {
                 _gizmoCapture = false; _gizmoActorId = 0; _gizmoHandle = -1; _gizmoHoverHandle = -1;
-                _gizmoInitialPosition = null; _gizmoDragPivot = null; _cameraDragging = false;
+                _gizmoInitialPosition = null; _gizmoDragPivot = null; _cameraDragging = false; _panning = false;
                 if (swallowLeft && (wasCaptured || _gizmoSuppressLeftUntilRelease))
                 {
                     _gizmoSuppressLeftUntilRelease = RawInput.IsKeyDown(InputKey.LeftMouseButton);
@@ -74,9 +75,10 @@ namespace BannerlordAnimationRender
             if (_movie == null || _movie.Movie == null) return false;
             Widget widget = FindGizmoViewport(_movie.Movie.RootWidget);
             if (widget == null || !widget.IsVisible) return false;
-            viewport.Left = Math.Max(0, widget.Left); viewport.Top = Math.Max(0, widget.Top);
-            viewport.Right = Math.Min(Screen.RealScreenResolutionWidth, widget.Right);
-            viewport.Bottom = Math.Min(Screen.RealScreenResolutionHeight, widget.Bottom);
+            var bounds = ReadUiHitState(widget);
+            viewport.Left = Math.Max(0, bounds.Left); viewport.Top = Math.Max(0, bounds.Top);
+            viewport.Right = Math.Min(Screen.RealScreenResolutionWidth, bounds.Right);
+            viewport.Bottom = Math.Min(Screen.RealScreenResolutionHeight, bounds.Bottom);
             return GameDirectorGizmoMath.IsFinite(viewport.Left) && GameDirectorGizmoMath.IsFinite(viewport.Top)
                 && GameDirectorGizmoMath.IsFinite(viewport.Right) && GameDirectorGizmoMath.IsFinite(viewport.Bottom)
                 && viewport.Right - viewport.Left > 4 && viewport.Bottom - viewport.Top > 4;
@@ -159,7 +161,10 @@ namespace BannerlordAnimationRender
                 string[] colors = { "#E85C5CFF", "#62D78BFF", "#5E9FFFFF" };
                 for (int axis = 0; axis < 3; axis++)
                 {
-                    var end = (float[])pivot.Clone(); end[axis] += worldScale;
+                    var direction = GameDirectorGizmoMath.TranslationAxis(axis, _vm.LocalAxes, target.Yaw);
+                    if (direction == null) continue;
+                    var end = (float[])pivot.Clone();
+                    for (int i = 0; i < 3; i++) end[i] += direction[i] * worldScale;
                     AddGizmoSegment(axis, pivot, end, colors[axis], viewport);
                 }
             }
@@ -219,14 +224,22 @@ namespace BannerlordAnimationRender
                 return true;
             }
             if (_gizmoReleaseGuard) return true;
-            GameDirectorGizmoTarget target = _runtime.ReadGizmoTarget();
+            bool pressed = RawInput.IsKeyPressed(InputKey.LeftMouseButton);
+            int constraint = -1;
+            if (pressed && !_gizmoCapture && !_runtime.AwaitingGroundPlacement)
+            {
+                if (RawInput.IsKeyDown(InputKey.G)) constraint = HorizontalPlane;
+                else if (RawInput.IsKeyDown(InputKey.N)) constraint = 2;
+                else if (RawInput.IsKeyDown(InputKey.P)) constraint = OnGround;
+            }
+            GameDirectorGizmoTarget target = _runtime.ReadGizmoTarget(constraint >= 0);
             if (_gizmoCapture)
             {
                 if (!_runtime.IsGizmoDragging || target == null || target.ActorId != _gizmoActorId || target.Rotate != _gizmoWasRotate || modal || _vm.DrawingRoute)
                 { CancelGizmoCapture(true); return true; }
                 if (!leftDown)
                 {
-                    try { SampleGizmoDrag(mouse); _runtime.CommitGizmoDrag(); }
+                    try { SampleGizmoDrag(mouse); _runtime.CommitGizmoDrag(); _vm.RefreshSelection(); }
                     finally { _gizmoCapture = false; _gizmoActorId = 0; _gizmoHandle = -1; _gizmoReleaseGuard = true; _cameraDragging = false; }
                     return true;
                 }
@@ -237,14 +250,33 @@ namespace BannerlordAnimationRender
             GizmoViewport viewport; if (!TryGizmoViewport(out viewport)) return false;
             float inverseScale = _layer.UIContext.CustomInverseScale;
             if (!GameDirectorGizmoMath.IsFinite(inverseScale) || inverseScale <= 0) return false;
-            BuildGizmoSegments(target, viewport, inverseScale);
-            _gizmoHoverHandle = HitGizmo(mouse, viewport, inverseScale);
-            if (_gizmoHoverHandle < 0 || !RawInput.IsKeyPressed(InputKey.LeftMouseButton)) return false;
+            if (constraint >= 0) _gizmoHoverHandle = constraint;
+            else
+            {
+                BuildGizmoSegments(target, viewport, inverseScale);
+                _gizmoHoverHandle = HitGizmo(mouse, viewport, inverseScale);
+            }
+            if (_gizmoHoverHandle < 0 || !pressed) return false;
             float[] rayOrigin, rayDirection; if (!TryGizmoRay(mouse, out rayOrigin, out rayDirection)) return true;
-            var pivot = ReadGizmoPivot(target); float anchor;
-            bool valid = _gizmoHoverHandle == 3 ? GameDirectorGizmoMath.TryRingAngle(rayOrigin, rayDirection, pivot, out anchor)
-                : GameDirectorGizmoMath.TryAxisParameter(rayOrigin, rayDirection, pivot, _gizmoHoverHandle, out anchor);
-            if (!valid) { _vm.ShowError("此视角无法稳定拖动该轴或旋转环，请稍微调整观察角度。"); return true; }
+            var pivot = ReadGizmoPivot(target); float anchor = 0;
+            bool valid;
+            switch (_gizmoHoverHandle)
+            {
+                case YawRing:
+                    valid = GameDirectorGizmoMath.TryRingAngle(rayOrigin, rayDirection, pivot, out anchor);
+                    break;
+                case HorizontalPlane:
+                    valid = GameDirectorGizmoMath.TryHorizontalPoint(rayOrigin, rayDirection, pivot[2], out _gizmoPlaneAnchor);
+                    break;
+                case OnGround:
+                    valid = _runtime.TryReadGroundPosition(MissionScreen, mouse, out _);
+                    break;
+                default:
+                    _gizmoDragAxis = GameDirectorGizmoMath.TranslationAxis(_gizmoHoverHandle, _vm.LocalAxes, target.Yaw);
+                    valid = GameDirectorGizmoMath.TryAxisParameter(rayOrigin, rayDirection, pivot, _gizmoDragAxis, out anchor);
+                    break;
+            }
+            if (!valid) { _vm.ShowError("未能确定拖动位置，请调整视角或选择可见地面。"); return true; }
             _runtime.BeginGizmoDrag(target.ActorId);
             _gizmoActorId = target.ActorId; _gizmoWasRotate = target.Rotate; _gizmoHandle = _gizmoHoverHandle;
             _gizmoInitialPosition = (float[])target.Position.Clone(); _gizmoInitialYaw = target.Yaw; _gizmoDragPivot = pivot;
@@ -257,7 +289,7 @@ namespace BannerlordAnimationRender
             if (!TryGizmoRay(mouse, out origin, out direction)) return;
             bool snap = RawInput.IsKeyDown(InputKey.LeftControl) || RawInput.IsKeyDown(InputKey.RightControl);
             var position = (float[])_gizmoInitialPosition.Clone(); float yaw = _gizmoInitialYaw;
-            if (_gizmoHandle == 3)
+            if (_gizmoHandle == YawRing)
             {
                 float angle;
                 if (!GameDirectorGizmoMath.TryRingAngle(origin, direction, _gizmoDragPivot, out angle)) return;
@@ -265,12 +297,23 @@ namespace BannerlordAnimationRender
                 float degrees = _gizmoAccumulatedAngle * (float)(180 / Math.PI);
                 yaw += snap ? GameDirectorGizmoMath.Snap(degrees, 15) : degrees;
             }
+            else if (_gizmoHandle == HorizontalPlane)
+            {
+                float[] point;
+                if (!GameDirectorGizmoMath.TryHorizontalPoint(origin, direction, _gizmoDragPivot[2], out point)) return;
+                for (int i = 0; i < 2; i++)
+                    position[i] += GameDirectorGizmoMath.Snap(point[i] - _gizmoPlaneAnchor[i], snap ? .1f : 0);
+            }
+            else if (_gizmoHandle == OnGround)
+            {
+                if (!_runtime.TryReadGroundPosition(MissionScreen, mouse, out position)) return;
+            }
             else
             {
                 float scalar;
-                if (!GameDirectorGizmoMath.TryAxisParameter(origin, direction, _gizmoDragPivot, _gizmoHandle, out scalar)) return;
-                float delta = scalar - _gizmoAnchorScalar;
-                position[_gizmoHandle] += snap ? GameDirectorGizmoMath.Snap(delta, .1f) : delta;
+                if (!GameDirectorGizmoMath.TryAxisParameter(origin, direction, _gizmoDragPivot, _gizmoDragAxis, out scalar)) return;
+                float delta = GameDirectorGizmoMath.Snap(scalar - _gizmoAnchorScalar, snap ? .1f : 0);
+                for (int i = 0; i < 3; i++) position[i] += _gizmoDragAxis[i] * delta;
             }
             _runtime.PreviewGizmoDrag(position, yaw);
         }

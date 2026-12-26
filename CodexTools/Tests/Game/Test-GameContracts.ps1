@@ -5,7 +5,7 @@
 )
 $ErrorActionPreference = 'Stop'
 $taskTools = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
-if (!$ReportPath) { $ReportPath = Join-Path $taskTools 'Reports\game-contracts-v0.8.12.json' }
+if (!$ReportPath) { $ReportPath = Join-Path $taskTools 'Reports\game-contracts-v0.9.4.json' }
 $cecilPath = Join-Path $(if ([string]::IsNullOrWhiteSpace($env:NUGET_PACKAGES)) { Join-Path $env:USERPROFILE '.nuget\packages' } else { $env:NUGET_PACKAGES }) 'mono.cecil\0.11.6\lib\net40\Mono.Cecil.dll'
 Add-Type -Path $cecilPath
 $checks = [Collections.Generic.List[string]]::new()
@@ -36,23 +36,25 @@ $assembly = [Mono.Cecil.AssemblyDefinition]::ReadAssembly($ManagedAssembly)
 try {
     $allTypes = @(Get-AllTypes $assembly.MainModule.Types)
     Assert-Contract ($assembly.Name.Name -eq 'BannerlordAnimationRender') 'Assembly identity'
-    Assert-Contract ($assembly.Name.Version.ToString() -eq '0.8.12.0') 'Assembly version 0.8.12'
+    Assert-Contract ($assembly.Name.Version.ToString() -eq '0.9.4.0') 'Assembly version 0.9.4'
     Assert-Contract ($assembly.MainModule.Architecture.ToString() -eq 'AMD64') 'Client x64 architecture'
     Assert-Contract (@($allTypes | ForEach-Object { $_.Methods } | Where-Object { $_.IsPInvokeImpl }).Count -eq 0) 'No unmanaged patch or Qt entry points'
     Assert-Contract (@($assembly.MainModule.AssemblyReferences | Where-Object { $_.Name -match 'Editor|PresentationFramework' }).Count -eq 0) 'No editor or WPF UI dependencies'
-    $desktopCalls = @(Get-Calls ($allTypes | ForEach-Object { $_.Methods }) | Where-Object { $_ -match 'System.Windows.Forms.' })
-    Assert-Contract (@($desktopCalls | Where-Object { $_ -notmatch 'System.Windows.Forms.(FolderBrowserDialog|CommonDialog)::' }).Count -eq 0) 'Desktop API limited to the explicit video folder chooser'
-    $thirdPartyAllowed = @('0Harmony','Bannerlord.ButterLib','Bannerlord.UIExtenderEx','MCMv5','Microsoft.Extensions.Logging.Abstractions')
-    foreach ($reference in $assembly.MainModule.AssemblyReferences | Where-Object { $_.Name -notmatch '^(mscorlib|System(?:\.|$)|netstandard$|TaleWorlds\.|SandBox)' }) {
-        Assert-Contract ($reference.Name -in $thirdPartyAllowed) ('Approved game framework dependency: ' + $reference.Name)
-    }
+    $desktopCalls = @(Get-Calls ($allTypes | ForEach-Object { $_.Methods }) | Where-Object { $_ -match 'System\.Windows\.Forms\.' })
+    $dialogMethods = 'System\.Windows\.Forms\.(?:FolderBrowserDialog::(?:\.ctor|set_Description|set_SelectedPath|set_ShowNewFolderButton|get_SelectedPath)|OpenFileDialog::(?:\.ctor|set_Multiselect)|FileDialog::(?:set_Title|set_Filter|set_CheckFileExists|set_CheckPathExists|set_RestoreDirectory|set_DereferenceLinks|set_AddExtension|get_FileName)|CommonDialog::ShowDialog)\('
+    Assert-Contract (@($desktopCalls | Where-Object { $_ -notmatch $dialogMethods }).Count -eq 0) 'Only explicit video-folder and preset-file selection APIs are allowed'
+    $dialogs = @($allTypes | Where-Object { $_.FullName -like 'BannerlordAnimationRender.GameDirectorProjectStorage/*' } | ForEach-Object { $_.Methods } | Where-Object { $_.Name -match '^<Browse(Preset|Output)>' })
+    $expectedDesktop = @(Get-Calls $dialogs | Where-Object { $_ -match 'System\.Windows\.Forms\.' })
+    Assert-Contract ($expectedDesktop.Count -eq $desktopCalls.Count -and @($expectedDesktop | Where-Object { $_ -match 'CommonDialog::ShowDialog\(' }).Count -eq 2) 'Only the two project storage pickers open OS dialogs'
+    $external = @($assembly.MainModule.AssemblyReferences | Where-Object { $_.Name -notmatch '^(mscorlib$|System(?:\.|$)|netstandard$|TaleWorlds\.|SandBox$)' })
+    Assert-Contract ($external.Count -eq 0) ('Only game and system assemblies: ' + ($external.Name -join ', '))
     Assert-Contract (@($allTypes | Where-Object { $_.Name -match '^Editor(Character|Director|Bridge)|^NativeBridge$|^AnimationRenderRecord' }).Count -eq 0) 'Historical editor runtime excluded'
     $referenceEvidence = [ordered]@{}
     $referenceDirs = @((Join-Path $GameRoot 'bin\Win64_Shipping_Client'))
-    foreach ($moduleName in @('Native','CustomBattle','SandBox','SandBoxCore','Bannerlord.Harmony','Bannerlord.ButterLib','Bannerlord.UIExtenderEx','Bannerlord.MBOptionScreen')) {
+    foreach ($moduleName in @('Native','CustomBattle','SandBox','SandBoxCore')) {
         $referenceDirs += Join-Path $GameRoot "Modules\$moduleName\bin\Win64_Shipping_Client"
     }
-    foreach ($reference in $assembly.MainModule.AssemblyReferences | Where-Object { $_.Name -like 'TaleWorlds.*' -or $_.Name -like 'SandBox*' -or $_.Name -in $thirdPartyAllowed }) {
+    foreach ($reference in $assembly.MainModule.AssemblyReferences | Where-Object { $_.Name -like 'TaleWorlds.*' -or $_.Name -like 'SandBox*' -or $_.Name -eq 'System.Numerics.Vectors' }) {
         $path = $null
         foreach ($directory in $referenceDirs) {
             $candidate = Join-Path $directory ($reference.Name + '.dll')
@@ -75,10 +77,10 @@ try {
     Assert-Contract (@($escapeCalls | Where-Object { $_ -like '*::OnEscape(*' }).Count -ge 1) 'Close original Esc pause/input before panel'
     Assert-Contract (@($escapeCalls | Where-Object { $_ -like '*GameDirectorMissionView::ShowFor(*' }).Count -eq 1) 'Esc attaches panel to its current Mission'
     Assert-Contract (@($escapeCalls | Where-Object { $_ -match '::(EndMission|EndGame|PopScreen|OpenNew|StartNewGame)\(' }).Count -eq 0) 'Esc route cannot end or replace the Mission'
-    $framework = Find-Type 'BannerlordAnimationRender.GameDirectorFramework'
-    $frameworkCalls = @(Get-Calls ($framework.Methods | Where-Object Name -eq 'Install'))
-    Assert-Contract (@($frameworkCalls | Where-Object { $_ -like '*HarmonyLib.Harmony::Patch(*' }).Count -eq 1) 'Esc entry uses one explicit managed Harmony hook'
-    Assert-Contract (@($frameworkCalls | Where-Object { $_ -like '*::PatchAll(*' }).Count -eq 0) 'No unbounded assembly patching'
+    $integration = Find-Type 'BannerlordAnimationRender.GameDirectorMissionEntry'
+    $integrationCalls = @(Get-Calls $integration.Methods)
+    Assert-Contract (@($integrationCalls | Where-Object { $_ -like '*::GetMovieIdentifier(*' }).Count -eq 1) 'Esc integration uses the native movie API'
+    Assert-Contract (@($integrationCalls | Where-Object { $_ -match '::(Patch|PatchAll|GetField|EndMission|EndGame)\(' }).Count -eq 0) 'No menu patch, private field polling or mission teardown'
     $view = Find-Type 'BannerlordAnimationRender.GameDirectorMissionView'
     $viewCalls = @(Get-Calls $view.Methods)
     Assert-Contract (@($viewCalls | Where-Object { $_ -like '*::RemoveLayer(*' }).Count -ge 1) 'Mission panel removes its own layer'
@@ -97,7 +99,7 @@ try {
         Assert-Contract ($xml.DocumentElement.Name -eq 'Prefab') ('Gauntlet prefab XML: ' + $movie)
     }
     $report = [ordered]@{
-        result='passed'; version='0.8.12'; checks_passed=$checks.Count; checks=$checks.ToArray()
+        result='passed'; version='0.9.4'; checks_passed=$checks.Count; checks=$checks.ToArray()
         managed_sha256=(Get-FileHash -LiteralPath $ManagedAssembly -Algorithm SHA256).Hash.ToLowerInvariant()
         client_references=$referenceEvidence; evidence='compiled_client_assembly_metadata_and_IL'
         actual_game_load_verified=$false; visual_verified=$false; actual_mission_return_verified=$false; video_export_verified=$false

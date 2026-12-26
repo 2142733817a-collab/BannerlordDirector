@@ -9,7 +9,7 @@ namespace BannerlordAnimationRender
 {
     public sealed class SubModule : MBSubModuleBase
     {
-        internal const string Version = "0.8.12";
+        internal const string Version = "0.9.4";
         private static readonly object LogLock = new object();
         internal static bool IsClientHost { get; private set; }
 
@@ -20,22 +20,19 @@ namespace BannerlordAnimationRender
             IsClientHost = IntPtr.Size == 8 && string.Equals(new DirectoryInfo(hostDirectory).Name,
                 "Win64_Shipping_Client", StringComparison.OrdinalIgnoreCase);
             Log("v" + Version + " pure_game_director; client_host=" + IsClientHost);
-            if (IsClientHost) { try { GameDirectorFramework.Install(this); } catch (Exception ex) { Log("Framework initialization failed: " + ex); } }
         }
 
         protected override void OnBeforeInitialModuleScreenSetAsRoot()
         {
             base.OnBeforeInitialModuleScreenSetAsRoot();
             if (!IsClientHost) return;
-            try { GameDirectorFramework.InitializeServices(this); }
-            catch (Exception ex) { Log("Framework services failed: " + ex); }
             try { GameDirectorEntry.InitializeMainMenu(); }
             catch (Exception ex) { Log("Main menu registration failed: " + ex); }
         }
 
         protected override void OnSubModuleUnloaded()
         {
-            try { GameDirectorScreen.CloseActive(); GameDirectorFramework.Uninstall(); }
+            try { GameDirectorScreen.CloseActive(); }
             finally { base.OnSubModuleUnloaded(); }
         }
 
@@ -49,19 +46,18 @@ namespace BannerlordAnimationRender
         {
             base.OnMissionBehaviorInitialize(mission);
             if (!IsClientHost || mission == null || GameNetwork.IsMultiplayer) return;
-            try { GameDirectorFramework.InitializeServices(this); }
-            catch (Exception ex) { Log("Mission framework services failed: " + ex); }
             try
             {
                 if (mission.GetMissionBehavior<GameDirectorMissionLogic>() == null)
                     mission.AddMissionBehavior(new GameDirectorMissionLogic());
+                GameDirectorMissionEntry.AttachToExistingMission(mission);
             }
             catch (Exception ex) { Log("Mission entry registration failed: " + ex); }
         }
 
         internal static void Log(string message)
         {
-            if (GameDirectorFramework.TryLog(message)) return;
+            if (!GameDirectorDefaults.Read().DiagnosticLogging) return;
             try
             {
                 string directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),

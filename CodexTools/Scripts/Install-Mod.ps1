@@ -6,7 +6,7 @@ $modulesRoot = (Resolve-Path -LiteralPath (Join-Path $GameRoot 'Modules')).Path
 $destinationRoot = [IO.Path]::GetFullPath((Join-Path $modulesRoot 'BannerlordAnimationRender'))
 if (-not $destinationRoot.StartsWith($modulesRoot.TrimEnd('\') + '\',[StringComparison]::OrdinalIgnoreCase)) { throw 'Destination escapes Modules.' }
 $report = Get-Content -LiteralPath (Join-Path $toolsRoot 'Reports\package-verification.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-if ($report.result -ne 'passed' -or $report.version -ne '0.8.12' -or $report.package -ne $sourceRoot) { throw 'Build and verify the published package first.' }
+if ($report.result -ne 'passed' -or $report.version -ne '0.9.4' -or $report.package -ne $sourceRoot) { throw 'Build and verify the published package first.' }
 $gameBinPrefix = [IO.Path]::GetFullPath((Join-Path $GameRoot 'bin')) + '\'
 $runningHosts = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($gameBinPrefix,[StringComparison]::OrdinalIgnoreCase) })
 if ($runningHosts.Count) { throw '请关闭游戏、启动器和编辑器后再安装；不会关闭窗口或替换正在运行的 DLL。' }
@@ -37,7 +37,7 @@ foreach ($relative in @($allowed + $obsolete)) {
         finally { if ($null -ne $stream) { $stream.Dispose() } }
     }
 }
-$backupRoot = Join-Path $toolsRoot ('Releases\installed-before-v0.8.12-' + [DateTime]::Now.ToString('yyyyMMdd-HHmmss'))
+$backupRoot = Join-Path $toolsRoot ('Releases\installed-before-v0.9.4-' + [DateTime]::Now.ToString('yyyyMMdd-HHmmss'))
 $existed = @{}
 foreach ($relative in @($allowed + $obsolete)) {
     $target = Join-Path $destinationRoot $relative
@@ -70,4 +70,4 @@ try {
     throw $installFailure
 }
 [ordered]@{ module='BannerlordAnimationRender'; version=$report.version; destination=$destinationRoot; hashes_verified=$true; file_count=$allowed.Count; obsolete_editor_files_removed=$true; previous_runtime_backup=$backupRoot; time=[DateTimeOffset]::Now.ToString('O') } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $toolsRoot 'Reports\installation-verification.json') -Encoding UTF8
-Write-Output "Installed pure game v0.8.12: $destinationRoot"
+Write-Output "Installed pure game v0.9.4: $destinationRoot"

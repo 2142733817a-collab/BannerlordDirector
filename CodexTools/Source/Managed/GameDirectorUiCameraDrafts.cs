@@ -13,6 +13,7 @@ namespace BannerlordAnimationRender
         {
             internal Dictionary<string, string> Fields;
             internal string Mode, Trigger, TriggerActor, TriggerActorName;
+            internal bool GameAudio;
             internal int FollowActor;
             internal float[][] Points;
         }
@@ -23,19 +24,19 @@ namespace BannerlordAnimationRender
         [DataSourceProperty] public string CameraRouteSummary { get { return "独立镜头路线：" + _studioCameraPoints.Count + " / 64 个点"; } }
         [DataSourceProperty] public string CameraActorSummary { get { return _studioFollowActorId > 0 ? "跟随人物 " + _studioFollowActorId : "未绑定跟随人物"; } }
         private float[][] CopyStudioCameraPoints() { return _studioCameraPoints.Select(p => (float[])p.Clone()).ToArray(); }
-        private void NotifyCameraDraft() { OnPropertyChanged("CameraRouteSummary"); OnPropertyChanged("CameraActorSummary"); }
+        private void NotifyCameraDraft() { OnPropertyChanged("RecordGameAudio"); OnPropertyChanged("GameAudioCaption"); OnPropertyChanged("CameraRouteSummary"); OnPropertyChanged("CameraActorSummary"); NotifyWorkflow(); }
         private CameraEditorDraft CaptureCameraForm()
         {
             return new CameraEditorDraft {
                 Fields = _studioFields.Where(p => CameraFields.Contains(p.Value)).ToDictionary(p => p.Key, p => p.Value.Value),
                 Mode = Id("shot_mode"), Trigger = Id("record_trigger"), TriggerActor = Id("trigger_actor"), TriggerActorName = Name("trigger_actor", "当前选中人物"),
-                FollowActor = _studioFollowActorId, Points = CopyStudioCameraPoints()
+                GameAudio = _recordGameAudio, FollowActor = _studioFollowActorId, Points = CopyStudioCameraPoints()
             };
         }
         private bool CameraFormChanged()
         {
             return _savedCameraForm == null || _savedCameraForm.Fields.Any(p => Value(p.Key) != p.Value)
-                || _savedCameraForm.Mode != Id("shot_mode") || _savedCameraForm.Trigger != Id("record_trigger")
+                || _savedCameraForm.GameAudio != _recordGameAudio || _savedCameraForm.Mode != Id("shot_mode") || _savedCameraForm.Trigger != Id("record_trigger")
                 || _savedCameraForm.TriggerActor != Id("trigger_actor") || _savedCameraForm.FollowActor != _studioFollowActorId
                 || _savedCameraForm.Points.Length != _studioCameraPoints.Count
                 || _savedCameraForm.Points.Where((p, i) => !p.SequenceEqual(_studioCameraPoints[i])).Any();
@@ -44,6 +45,7 @@ namespace BannerlordAnimationRender
         {
             CameraEditorDraft draft; if (!_cameraEditorDrafts.TryGetValue(id, out draft)) return false;
             foreach (var field in draft.Fields) _studioFields[field.Key].Value = field.Value;
+            _recordGameAudio = draft.GameAudio;
             _ids["shot_mode"] = draft.Mode; _ids["record_trigger"] = draft.Trigger;
             _ids["trigger_actor"] = draft.TriggerActor; _names["trigger_actor"] = draft.TriggerActorName;
             _studioFollowActorId = draft.FollowActor; _studioCameraPoints.Clear(); _studioCameraPoints.AddRange(draft.Points.Select(p => (float[])p.Clone()));
@@ -99,8 +101,9 @@ namespace BannerlordAnimationRender
             OnPropertyChanged("HasSelectedCamera");
             OnPropertyChanged("NoStudioCameras");
             OnPropertyChanged("RecordingTargetSummary");
+            RefreshWorkspaceContext();
         }
-        public void ExecuteBindCameraActor() { Guard(() => { if (_actorId <= 0) throw new InvalidOperationException("请先从场景对象选择人物。"); _studioFollowActorId = _actorId; NotifyCameraDraft(); RefreshStudioControls(); Status = "镜头跟随人物已绑定；点击更新镜头应用。"; }); }
+        public void ExecuteBindCameraActor() { Guard(() => { if (_actorId <= 0) throw new InvalidOperationException("请先从场景对象选择人物。"); _studioFollowActorId = _actorId; NotifyCameraDraft(); RefreshStudioControls(); Status = "镜头跟随人物已绑定。保存或更新机位后生效。"; }); }
         public void ExecuteCopyActorRouteToCamera()
         {
             Guard(() => {

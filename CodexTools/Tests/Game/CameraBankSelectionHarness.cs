@@ -50,6 +50,17 @@ internal static class CameraBankSelectionHarness
                 bank.StartSelected(second);
                 Check(bank.ActiveCameraId == second && Directory.GetDirectories(nextFolder).Length == 1, "next recording uses the selected camera and new folder");
             }
+            var subject = new TaleWorlds.MountAndBlade.Agent { Position = new Vec3(2, 10, 4) };
+            using (var bank = new GameDirectorCameraBank(new TaleWorlds.MountAndBlade.Mission(), id => subject, root, helper, helper))
+            {
+                var shot = new GameDirectorCameraDefinition { Name = "follow", Mode = "third", ActorId = 1, FollowDistance = 4.5f };
+                int id = bank.Add(shot);
+                shot.FollowDistance = 1;
+                Vec3 preview = bank.GetPreviewFrame(id).origin;
+                Check(Math.Abs(preview.y - 5.5f) < .001f && Math.Abs(preview.z - 5f) < .001f, "Preview honors the stored third-person follow distance");
+                bank.StartSelected(id);
+                Check((bank.GetRecordingFrame().origin - preview).LengthSquared < .00001f, "Recording and preview use the same camera distance");
+            }
             CaptureLifecycle(root, helper);
             foreach (double screenAspect in new[] { 4.0 / 3, 16.0 / 9, 21.0 / 9, 9.0 / 16 })
             foreach (double outputAspect in new[] { 4.0 / 3, 16.0 / 9, 9.0 / 16 })
@@ -95,6 +106,36 @@ internal static class CameraBankSelectionHarness
             bank.StartSelected(id); bank.MarkPresentationReady(new IntPtr(42),123); TaleWorlds.Engine.Utilities.EngineFrameNo += 2; bank.RenderTick();
             capture = GameDirectorWindowCapture.Last; capture.Error = "resize"; bank.RenderTick(); bank.Tick(0);
             Check(!bank.NeedsPresentation && bank.GetStatuses().Single().State == "error" && capture.IsStopping, "Capture failure stops owned helper and releases camera presentation");
+            const string samplePreset = "{\"Name\":\"海寇入侵斯特吉亚\"}";
+            bank.StartFilm(new GameDirectorCameraDefinition { Name="sea-raid", Duration=30, Width=1920, Height=1080, Fps=30 }, samplePreset);
+            Check(bank.ActiveFilm && bank.FilmTime==0 && !bank.FilmCapturing && bank.Definitions.Length==1,
+                "automatic cuts do not occupy or replace any saved project camera");
+            bank.MarkPresentationReady(new IntPtr(42),123); TaleWorlds.Engine.Utilities.EngineFrameNo += 2; bank.RenderTick();
+            capture=GameDirectorWindowCapture.Last;
+            Check(File.ReadAllText(Path.Combine(Path.GetDirectoryName(capture.AudioPath), "preset.json"))==samplePreset,
+                "a film session stores the reusable UTF-8 template next to the take");
+            Check(capture.AudioPath!=null && capture.AudioPath.EndsWith(".pcm") && !File.Exists(capture.AudioPath),"game-only audio path is unique and reserved for the helper");
+            capture.Frame(1.25); bank.RenderTick();
+            Check(bank.FilmCapturing && bank.FilmTime>=0 && bank.FilmTime<1,"story clock starts on an accepted video frame");
+            capture.Frame(31.24); bank.RenderTick();
+            capture.Frame(31.32); bank.RenderTick();
+            Check(GameDirectorRecordingEncoder.Last.SourceFrames==2,"do not submit late frames beyond the authored end");
+            bank.StopAll();
+            File.WriteAllBytes(capture.AudioPath,new byte[16]); capture.CommittedAudioBytes=16;
+            capture.End(); bank.RenderTick(); bank.Tick(0);
+            var encoded=GameDirectorRecordingEncoder.Last;
+            Check(encoded.HasAudio && encoded.Offset==1.25 && encoded.Duration==30 && !File.Exists(capture.AudioPath),
+                "30-second film muxes at the first camera timestamp and releases its own cache");
+            Check(!bank.ActiveFilm && !bank.IsRecording && bank.Definitions.Length==1 && bank.FilmResult.Contains("MP4"),
+                "film completion releases presentation without promoting transient cameras to the user plan");
+            bank.StartFilm(new GameDirectorCameraDefinition { Name="fallback" });
+            bank.MarkPresentationReady(new IntPtr(42),123); TaleWorlds.Engine.Utilities.EngineFrameNo += 2; bank.RenderTick();
+            capture=GameDirectorWindowCapture.Last;capture.Frame(.1);bank.RenderTick();
+            File.WriteAllBytes(capture.AudioPath,new byte[8]); // uncommitted, not owned by receiver
+            bank.StopAll();capture.End();bank.RenderTick();bank.Tick(0);
+            Check(!GameDirectorRecordingEncoder.Last.HasAudio && bank.FilmResult.Contains("无声") && File.Exists(capture.AudioPath),
+                "uncommitted audio is never muxed or removed, while a silent video is explicitly labelled");
+            File.Delete(capture.AudioPath);
             Check(Directory.GetFiles(root,"camera_*.json",SearchOption.AllDirectories).Any(x => File.ReadAllText(x).Contains("windows_graphics_capture_game_client_bgra")), "Evidence identifies actual window capture backend");
         }
     }
@@ -118,7 +159,9 @@ namespace BannerlordAnimationRender
         public bool IsReady=true,IsComplete,IsStopping;
         public string Error=""; public string Diagnostics="synthetic";
         private byte[] _frame; private double _time;
-        public GameDirectorWindowCapture(string exe,IntPtr hwnd,int pid,int fps) { Last=this; }
+        public long CommittedAudioBytes; public string AudioPath;
+        public GameDirectorWindowCapture(string exe,IntPtr hwnd,int pid,int fps,string pcm=null) { Last=this;AudioPath=pcm; }
+        public bool WaitForCompletion(int ms) { return IsComplete; }
         public void Frame(double t) { _time=t;_frame=new byte[4]; }
         public bool TryTakeFrame(out byte[] p,out double t) { p=_frame;t=_time;_frame=null;return p!=null; }
         public void ReturnFrame(byte[] p) { Returned++; }
@@ -135,7 +178,15 @@ namespace BannerlordAnimationRender
         public int SkippedFrames { get { return 0; } } public double SourceFramesPerSecond { get { return 30; } }
         public bool IsComplete { get; private set; } public bool Success { get { return IsComplete && Error == ""; } } public string Error { get; private set; } = ""; public string OutputPath { get; private set; }
         public bool TrySubmit(byte[] p,double t,Action<byte[]> release) { LastTime=t;SourceFrames++;release(p);return true; }
-        public void Complete(double d) { IsComplete=true; } public void Cancel(string reason) { Error=reason;IsComplete=true; }
+        public double Offset,Duration;
+        public bool HasAudio { get; private set; }
+        public string AudioWarning { get { return ""; } }
+        public void CompleteWithAudio(double d,string path,double firstTimestamp)
+        {
+            if (!File.Exists(path)) throw new Exception("audio vanished before mux");
+            Offset=firstTimestamp; HasAudio=true; Complete(d);
+        }
+        public void Complete(double d) { Duration=d;IsComplete=true; } public void Cancel(string reason) { Error=reason;IsComplete=true; }
         public bool WaitForCompletion(int ms) { return IsComplete; }
     }
 }

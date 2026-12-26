@@ -5,11 +5,11 @@ $build=Join-Path $toolsRoot 'Build\GameDirectorEntryTests'
 if([string]::IsNullOrWhiteSpace($ReportDirectory)){$ReportDirectory=Join-Path $toolsRoot 'Reports\GameDirectorEntryValidation'}
 [IO.Directory]::CreateDirectory($build)|Out-Null
 [IO.Directory]::CreateDirectory($ReportDirectory)|Out-Null
-$sources=@('GameDirectorEntry.cs','GameDirectorEntryPolicy.cs','GameDirectorEntryResources.cs','GameDirectorScenarioOptions.cs')|ForEach-Object {Join-Path $toolsRoot ('Source\Managed\'+$_)}
+$sources=@('GameDirectorEntry.cs','GameDirectorEntryPolicy.cs','GameDirectorSceneFile.cs','GameDirectorEntryResources.cs','GameDirectorScenarioOptions.cs','GameDirectorFilmPreset.cs')|ForEach-Object {Join-Path $toolsRoot ('Source\Managed\'+$_)}
 $dotnet=(Get-Command dotnet -ErrorAction Stop).Source
 $sdk=(& $dotnet --version).Trim()
 $compiler=Join-Path (Split-Path $dotnet) ('sdk\'+$sdk+'\Roslyn\bincore\csc.dll')
-$framework='C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.7.2'
+$framework=if ($env:FrameworkPathOverride) { $env:FrameworkPathOverride } else { 'C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.7.2' }
 $common=@($compiler,'/nologo','/noconfig','/nostdlib+','/platform:x64','/langversion:7.3','/warnaserror+')
 foreach($name in @('mscorlib.dll','System.dll','System.Core.dll','System.Xml.dll','System.Runtime.Serialization.dll')){$common+='/reference:'+(Join-Path $framework $name)}
 $common+='/reference:'+(Join-Path $framework 'Facades\netstandard.dll')

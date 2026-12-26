@@ -29,6 +29,8 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include "BarGameHost.h"
+#include "BarProcessAudio.h"
 
 using namespace winrt;
 using namespace winrt::Windows::Graphics::Capture;
@@ -37,7 +39,13 @@ using namespace winrt::Windows::Graphics::DirectX::Direct3D11;
 using Clock = std::chrono::steady_clock;
 
 namespace {
-struct Options { uint64_t hwnd = 0; DWORD pid = 0; int fps = 0; bool selfTest = false; };
+struct Options {
+    uint64_t hwnd = 0;
+    DWORD pid = 0;
+    int fps = 0;
+    bool selfTest = false;
+    std::wstring audioPcm;
+};
 struct Rect { int left, top, right, bottom; };
 struct Crop { int left, top, width, height; };
 struct Frame { int64_t timestamp = 0; std::vector<uint8_t> pixels; };
@@ -70,9 +78,15 @@ Options Parse(std::vector<std::wstring> const& args) {
         if (args[i] == L"--hwnd") bit = 1;
         else if (args[i] == L"--pid") bit = 2;
         else if (args[i] == L"--fps") bit = 4;
+        else if (args[i] == L"--audio-pcm") bit = 8;
         else Fail("unknown argument");
         if ((seen & bit) != 0) Fail("duplicate argument");
         seen |= bit;
+        if (bit == 8) {
+            if (args[i + 1].empty()) Fail("missing --audio-pcm file path");
+            o.audioPcm = args[i + 1];
+            continue;
+        }
         auto n = ParseNumber(args[i + 1]);
         if (bit == 1) o.hwnd = n;
         else if (bit == 2) {
@@ -83,7 +97,7 @@ Options Parse(std::vector<std::wstring> const& args) {
             o.fps = static_cast<int>(n);
         }
     }
-    if (seen != 7 || o.hwnd == 0 || o.pid == 0) Fail("expected nonzero --hwnd decimal --pid N --fps N");
+    if ((seen & 7) != 7 || o.hwnd == 0 || o.pid == 0) Fail("expected nonzero --hwnd decimal --pid N --fps N");
     if (o.hwnd > std::numeric_limits<uintptr_t>::max()) Fail("HWND out of range");
     return o;
 }
@@ -157,15 +171,10 @@ struct Target {
         : window(reinterpret_cast<HWND>(static_cast<uintptr_t>(o.hwnd))), pid(o.pid),
           process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, o.pid)) {
         if (!process.value) Fail("cannot inspect requested game process");
-        wchar_t image[32768]{};
-        DWORD count = static_cast<DWORD>(std::size(image));
-        if (!QueryFullProcessImageNameW(process.value, 0, image, &count)) Fail("cannot read target process image");
-        std::wstring name(image, count);
-        auto slash = name.find_last_of(L"\\/");
-        if (slash != std::wstring::npos) name = name.substr(slash + 1);
-        if (_wcsicmp(name.c_str(), L"Bannerlord.exe") != 0 &&
-            _wcsicmp(name.c_str(), L"Bannerlord.Native.exe") != 0) Fail("target PID is not a Bannerlord game process");
+        auto host = bar_host::Identify(bar_host::ProcessImage(process.value), pid, bar_host::HasLoadedModule);
         ValidateWindow();
+        std::fprintf(stderr, "BARC host=%s pid=%lu\n",
+            host == bar_host::Host::Launcher ? "launcher-engine" : "direct", pid);
     }
     void ValidateWindow() const {
         DWORD actual = 0;
@@ -229,6 +238,7 @@ void RejectHdr(HWND window) {
 class Capture {
     Options options_;
     Target target_;
+    bar_audio::Session audio_;
     std::shared_ptr<UniqueHandle> available_ = std::make_shared<UniqueHandle>(CreateEventW(nullptr, FALSE, FALSE, nullptr));
     std::atomic<bool> stop_{false}, failed_{false}, writerAbort_{false}, writerDone_{false}, inputDone_{false};
     std::atomic<uint64_t> received_{0}, sampled_{0}, gpuDrops_{0}, queueDrops_{0}, written_{0}, heartbeats_{0};
@@ -412,6 +422,7 @@ class Capture {
         if (cleaned_) return;
         cleaned_ = true;
         stop_ = true;
+        audio_.RequestStop();
         try { if (arrivedRegistered_) pool_.FrameArrived(arrived_); } catch (...) {}
         try { if (session_) session_.Close(); } catch (...) {}
         try { if (pool_) pool_.Close(); } catch (...) {}
@@ -448,6 +459,7 @@ class Capture {
             }
             writer_.join();
         }
+        audio_.Finish(!failed_ && written_ > 0);
     }
 public:
     explicit Capture(Options o) : options_(o), target_(o) {}
@@ -486,6 +498,10 @@ public:
             arrived_ = pool_.FrameArrived([signal](auto const&, auto const&) { SetEvent(signal->value); });
             arrivedRegistered_ = true;
             start_ = Clock::now();
+            // Optional audio shares the BARC epoch and the already validated game
+            // identity. Its activation, packet handling and disk I/O run separately.
+            if (!options_.audioPcm.empty())
+                audio_.Start(options_.audioPcm, target_.process.value, target_.pid, start_);
             writer_ = std::thread([this] { WriterLoop(); });
             input_ = std::thread([this] { InputLoop(); });
             std::fprintf(stderr, "BARC started hwnd=%llu pid=%lu client=%dx%d fps=%d format=BGRA8 SDR\n",
@@ -510,6 +526,7 @@ public:
                     Fail("WGC produced no initial pixel frame within fifteen seconds");
                 Heartbeat(now, lastFrame);
             }
+            audio_.RequestStop();
             // Finish pending GPU copies, with a bounded wait independent of stdout.
             auto deadline = Clock::now() + std::chrono::milliseconds(250);
             while (!failed_ && pending_ && Clock::now() < deadline) { DrainGpu(); Sleep(1); }
@@ -534,8 +551,44 @@ int SelfTest() {
         bool rejected = false; try { action(); } catch (std::exception const&) { rejected = true; }
         expect(rejected);
     };
+    // Test the actual game host policy without opening any window or device.
+    using bar_host::Host;
+    using bar_host::Identify;
+    std::wstring bin = L"F:\\游戏库\\Mount & Blade II Bannerlord\\bin\\Win64_Shipping_Client\\";
+    std::wstring launcher = L"TaleWorlds.MountAndBlade.Launcher.exe";
+    std::wstring native = bin + L"TaleWorlds.Native.dll";
+    unsigned queries = 0;
+    auto loaded = [&](DWORD pid, std::wstring const& path) {
+        ++queries;
+        return pid == 34780 && bar_host::Equal(path, native);
+    };
+    expect(Identify(bin + L"Bannerlord.exe", 42, loaded) == Host::Direct);
+    expect(Identify(bin + L"BANNERLORD.Native.EXE", 43, loaded) == Host::Direct);
+    rejects([&] { Identify(bin + L"Other.exe", 34780, loaded); });
+    rejects([&] { Identify(bin + launcher + L".bak", 34780, loaded); });
+    rejects([&] { Identify(bin + L"Launcher.Native.exe", 34780, loaded); });
+    rejects([&] { Identify(bin + launcher, 0, loaded); });
+    rejects([&] { Identify(L"C:\\outside\\" + launcher, 34780, loaded); });
+    rejects([&] { Identify(L"C:\\bin\\Win64_Shipping_wEditor\\" + launcher, 34780, loaded); });
+    expect(queries == 0);
+    expect(Identify(bin + launcher, 34780, loaded) == Host::Launcher);
+    expect(Identify(bin + L"TALEWORLDS.MOUNTANDBLADE.LAUNCHER.EXE", 34780, loaded) == Host::Launcher);
+    rejects([&] { Identify(bin + launcher, 34781, loaded); });
+    rejects([&] { Identify(L"X:\\Other\\bin\\Win64_Shipping_Client\\" + launcher, 34780, loaded); });
+    expect(queries == 4);
+    auto self = bar_host::ProcessImage(GetCurrentProcess());
+    expect(bar_host::HasLoadedModule(GetCurrentProcessId(), self));
+    expect(!bar_host::HasLoadedModule(GetCurrentProcessId(), native));
     auto o = Parse({L"--hwnd", L"18446744073709551615", L"--pid", L"42", L"--fps", L"60"});
-    expect(o.pid == 42 && o.fps == 60 && o.hwnd == UINT64_MAX);
+    expect(o.pid == 42 && o.fps == 60 && o.hwnd == UINT64_MAX && o.audioPcm.empty());
+    auto withAudio = Parse({L"--audio-pcm", L"E:\\导演 影片\\take.pcm", L"--hwnd", L"1",
+                            L"--pid", L"42", L"--fps", L"30"});
+    expect(withAudio.pid == 42 && withAudio.audioPcm == L"E:\\导演 影片\\take.pcm");
+    rejects([&] { Parse({L"--hwnd", L"1", L"--pid", L"42", L"--fps", L"30", L"--audio-pcm", L""}); });
+    rejects([&] { Parse({L"--hwnd", L"1", L"--pid", L"42", L"--fps", L"30",
+                         L"--audio-pcm", L"C:\\a.pcm", L"--audio-pcm", L"C:\\b.pcm"}); });
+    rejects([&] { Parse({L"--hwnd", L"1", L"--fps", L"30", L"--audio-pcm", L"C:\\a.pcm"}); });
+    bar_audio::SelfTest(expect);
     rejects([&] { Parse({L"--hwnd", L"-1", L"--pid", L"42", L"--fps", L"30"}); });
     rejects([&] { Parse({L"--hwnd", L"1", L"--pid", L"42", L"--fps", L"0"}); });
     rejects([&] { Parse({L"--hwnd", L"1", L"--pid", L"42", L"--fps", L"121"}); });

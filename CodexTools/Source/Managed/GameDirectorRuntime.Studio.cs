@@ -13,6 +13,8 @@ namespace BannerlordAnimationRender
         private long _cameraCreationRevision;
         private int _lastCreatedCameraId;
         private GameDirectorScenarioLogic _scenarioLogic;
+        private long _publishedOptionsRevision = -1;
+        private string _publishedOptions;
         private string _battlePlacement;
         private GameDirectorScenarioOptions _placementOptions;
         private readonly List<ArmedRoute> _armedRoutes = new List<ArmedRoute>();
@@ -44,6 +46,8 @@ namespace BannerlordAnimationRender
         {
             switch (command.Op)
             {
+                case "studio_record_film": RecordFilm(); break;
+                case "studio_stage_film": RestageFilm(); break;
                 case "studio_output":
                     _cameraBank?.SetOutputDirectory(GameDirectorProjectStorage.VideoDirectory);
                     _status = "视频目录已更新。"; break;
@@ -102,8 +106,8 @@ namespace BannerlordAnimationRender
             AssertThread(); if (!IsLive) return;
             try
             {
-                _cameraBank?.Tick(0); _cameraBank?.RenderTick();
-                    if (_studioClock.IsRunning) foreach (var route in _armedRoutes)
+                _cameraBank?.Tick(0); _cameraBank?.RenderTick(); AdvanceFilm();
+                if (_studioClock.IsRunning) foreach (var route in _armedRoutes)
                 {
                     Agent triggerActor = ResolveStudioActor(route.Definition.TriggerActorId);
                     Actor directedActor; if (!_actors.TryGetValue(route.Command.ActorId, out directedActor) || !directedActor.Agent.IsActive() || (_suspended && !directedActor.Owned)) continue;
@@ -123,13 +127,30 @@ namespace BannerlordAnimationRender
         {
             var scenario = ScenarioLogic.ReadState();
             state.IsStandaloneScenario = scenario.IsStandalone;
-            state.VideoDirectory = GameDirectorProjectStorage.VideoDirectory; state.ScenarioPayload = GameDirectorProjectStorage.Serialize(scenario.Options);
+            state.BattleRunning = scenario.BattleRunning;
+            state.AttackerCount = scenario.AttackerCount;
+            state.DefenderCount = scenario.DefenderCount;
+            state.PendingSpawnCount = scenario.PendingSpawnCount;
+            state.BattleReady = scenario.IsStandalone && scenario.Options.IsBattle && scenario.PendingSpawnCount == 0 &&
+                scenario.AttackerCount > 0 && scenario.DefenderCount > 0;
+            state.VideoDirectory = GameDirectorProjectStorage.VideoDirectory;
+            // The film, troop rosters and coordinates remain unchanged while
+            // recording. Only rebuild the JSON after an actual options edit.
+            if (_publishedOptionsRevision != ScenarioLogic.OptionsRevision)
+            {
+                _publishedOptions = GameDirectorProjectStorage.Serialize(scenario.Options);
+                _publishedOptionsRevision = ScenarioLogic.OptionsRevision;
+            }
+            state.ScenarioPayload = _publishedOptions;
             state.ScenarioSummary = scenario.Options.Kind + " · " + scenario.Options.SceneName + "\n" + scenario.Message;
             state.CameraPayload = GameDirectorProjectStorage.Serialize(_cameraBank == null ? new GameDirectorCameraDefinition[0] : _cameraBank.Definitions);
             state.CameraCreationRevision = _cameraCreationRevision;
             state.LastCreatedCameraId = _lastCreatedCameraId;
             state.RecordingActive = _cameraBank != null && (_cameraBank.IsRecording || _cameraBank.IsArmed);
             state.StudioStatus = _cameraBank == null ? "" : _cameraBank.Status;
+            state.ManualPhase = _cameraBank == null ? "" : _cameraBank.ManualPhase;
+            state.WaitingCameraId = _cameraBank == null ? 0 : _cameraBank.WaitingCameraId;
+            PublishFilm(state, scenario);
         }
     }
 }

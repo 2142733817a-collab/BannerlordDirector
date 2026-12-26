@@ -2,9 +2,49 @@ using System;
 
 namespace BannerlordAnimationRender
 {
+    public struct GameDirectorCameraGesture
+    {
+        public bool Orbit;
+        public float PanX, PanY, Zoom;
+    }
+
     // Pure policy shared by the input adapter and offline regression tests.
     public static class GameDirectorCameraPolicy
     {
+        // MissionScreen's normal vertical field of view. A cinematic lens or a
+        // borrowed zoomed combat view must never become the free editor lens.
+        public const float EditorFovDegrees = 65f;
+        public static float EditorFovRadians { get { return (float)(EditorFovDegrees * Math.PI / 180); } }
+
+        // The native input backend uses 120 units per wheel notch. Fractional
+        // steps also work with high resolution mice and precision trackpads.
+        private static double WheelSteps(float delta)
+        {
+            if (float.IsNaN(delta) || float.IsInfinity(delta)) return 0;
+            return Math.Max(-8, Math.Min(8, delta / 120.0));
+        }
+
+        public static float AdjustSpeed(float current, float wheelDelta, bool reset)
+        {
+            if (reset || float.IsNaN(current) || float.IsInfinity(current) || current <= 0) return 1;
+            return (float)Math.Max(.0625, Math.Min(16, current * Math.Pow(1.25, WheelSteps(wheelDelta))));
+        }
+
+        public static float PanScale(float depth, float verticalFov, float pixelHeight)
+        {
+            if (!(depth > 0 && depth < float.PositiveInfinity && verticalFov > 0 && verticalFov < Math.PI &&
+                pixelHeight > 0 && pixelHeight < float.PositiveInfinity)) return 0;
+            return (float)(2 * Math.Min(depth, 200) * Math.Tan(verticalFov * .5) / pixelHeight);
+        }
+
+        public static float ZoomDistance(float depth, float wheelDelta)
+        {
+            if (!(depth > 0 && depth < float.PositiveInfinity)) return 0;
+            double delta = Math.Min(depth, 200) * (1 - Math.Pow(.8, WheelSteps(wheelDelta)));
+            // Stop short of the subject. Scrolling back must still work at the limit.
+            return (float)Math.Max(-100, Math.Min(Math.Max(0, depth - .25), delta));
+        }
+
         public static void Movement(bool forward, bool back, bool left, bool right, bool up, bool down,
             float speed, out float x, out float y, out float z)
         {

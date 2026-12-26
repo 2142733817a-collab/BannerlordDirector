@@ -8,7 +8,7 @@ $reports = Join-Path $taskTools 'Reports\CameraSpawnReview'
 $dotnet = (Get-Command dotnet -ErrorAction Stop).Source
 $sdk = (& $dotnet --version).Trim()
 $compiler = Join-Path (Split-Path $dotnet) ('sdk\' + $sdk + '\Roslyn\bincore\csc.dll')
-$framework = 'C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.7.2'
+$framework = if ($env:FrameworkPathOverride) { $env:FrameworkPathOverride } else { 'C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.7.2' }
 $exe = Join-Path $build 'CameraControlsHarness.exe'
 $compile = @($compiler, '/nologo', '/noconfig', '/nostdlib+', '/target:exe', '/platform:x64', '/langversion:7.3', '/warnaserror+', ('/out:' + $exe))
 foreach ($name in @('mscorlib.dll', 'System.dll', 'System.Core.dll')) { $compile += '/reference:' + (Join-Path $framework $name) }
@@ -34,10 +34,31 @@ if ($ManagedAssembly) {
         foreach ($name in @('get_IsStandalone','get_MainAgent','PlayerSpawnTags','GetSpawnPathFrame','get_IsValid')) {
             if ($initCalls -notcontains $name) { throw ('Camera entry missing native/scope contract: ' + $name) }; $ilChecks++
         }
+        foreach ($name in @('get_EditorFovRadians','SetFovVertical')) {
+            if ($initCalls -notcontains $name) { throw ('Missing normal standalone lens: ' + $name) }; $ilChecks++
+        }
+        function Get-DirectorCallsForLens([string] $method) {
+            $definition = $runtime.Methods | Where-Object Name -eq $method
+            if (!$definition) { throw ('Missing lens lifecycle method ' + $method) }
+            @($definition.Body.Instructions | Where-Object { $_.Operand -is [Mono.Cecil.MethodReference] } | ForEach-Object { $_.Operand.Name })
+        }
+        $opening = @(Get-DirectorCallsForLens 'TrySetFilmOpening')
+        $sample = @(Get-DirectorCallsForLens 'SampleFilmFrame')
+        if ($opening -notcontains 'SampleFilmFrame' -or $opening -contains 'ApplyFilmCamera' -or
+            $opening -contains 'SetFovVertical' -or $sample -contains 'SetFovVertical') { throw 'Film setup must borrow only the frame.' }; $ilChecks++
+        foreach ($method in @('TryApplyStudioCameraPreview','ApplyFilmCamera','TryApplyRecordingCamera')) {
+            $calls = @(Get-DirectorCallsForLens $method)
+            if ($calls -notcontains 'SetFovVertical' -or $calls -notcontains 'VerticalFovRadians') { throw ('Missing authored lens: ' + $method) }; $ilChecks++
+        }
+        foreach ($method in @('EndStudioCameraPreview','RestoreRecordingCamera')) {
+            $calls = @(Get-DirectorCallsForLens $method)
+            if ($calls -notcontains 'FillParametersFrom' -or $calls -notcontains 'set_Frame' -or $calls -notcontains 'ReleaseCamera') { throw ('Missing editor lens restore: ' + $method) }; $ilChecks++
+        }
         $tickCalls = @($tick.Body.Instructions | Where-Object { $_.OpCode.Code.ToString() -in @('Call','Callvirt') } | ForEach-Object { $_.Operand.Name })
-        foreach ($name in @('Movement','get_CharacterComposerVisible','IsMouseOverDirectorUi','IsFocusedOnInput','AllowsGroundInput','CaptureCamera','ClearFocus','ExecuteFinishRoute','ExecuteUndoRoutePoint','UpdateRouteOverlay')) {
+        foreach ($name in @('Movement','get_CharacterComposerVisible','IsMouseOverDirectorUi','IsFocusedOnInput','AllowsGroundInput','CaptureCamera','HandleEditorShortcut','RefreshSelection','AdjustSpeed','get_DeltaMouseScroll','ClearFocus','ExecuteFinishRoute','ExecuteUndoRoutePoint','UpdateRouteOverlay')) {
             if ($tickCalls -notcontains $name) { throw ('Camera input missing modal contract: ' + $name) }; $ilChecks++
         }
+        if ($tickCalls -contains 'SetFovVertical' -or $tickCalls -contains 'SetFovHorizontal') { throw 'Navigation modifiers cannot change the lens.' }; $ilChecks++
         $clearFocusCall = $tick.Body.Instructions | Where-Object { $_.Operand -is [Mono.Cecil.MethodReference] -and $_.Operand.Name -eq 'ClearFocus' } | Select-Object -First 1
         $focusedCall = $tick.Body.Instructions | Where-Object { $_.Operand -is [Mono.Cecil.MethodReference] -and $_.Operand.Name -eq 'IsFocusedOnInput' } | Select-Object -First 1
         if ($clearFocusCall.Offset -ge $focusedCall.Offset) { throw 'Scene RMB must clear stale text focus before deciding whether input is editable.' }; $ilChecks++
@@ -72,8 +93,15 @@ if ($ManagedAssembly) {
         $hitCalls = @($hitTest.Body.Instructions | Where-Object { $_.Operand -is [Mono.Cecil.MethodReference] } | ForEach-Object { $_.Operand.Name })
         foreach ($name in @('get_Movie','get_RootWidget','BlocksSceneInput','get_RealScreenResolutionWidth','get_RealScreenResolutionHeight')) { if ($hitCalls -notcontains $name) { throw ('Missing scaled movie-root hit-test contract: ' + $name) }; $ilChecks++ }
         if ($hitCalls -contains 'get_Root') { throw 'Director hit test must never start at the event-accepting engine Root.' }; $ilChecks++
+        $bounds = $view.Methods | Where-Object Name -eq 'ReadUiHitState'
+        $boundsCalls = @($bounds.Body.Instructions | Where-Object { $_.Operand -is [Mono.Cecil.MethodReference] } | ForEach-Object { $_.Operand.Name })
+        if ($boundsCalls -notcontains 'get_GlobalPosition' -or $boundsCalls -notcontains 'get_Size' -or $boundsCalls -contains 'get_Left') { throw 'UI hits must use global coordinates.' }; $ilChecks++
         if ($initCalls -contains 'set_MainAgent' -or $initCalls -contains 'SpawnAgent' -or $initCalls -contains 'set_PlayerTeam') { throw 'Camera entry must not alter player/team identity.' }; $ilChecks++
         $apply = $runtime.Methods | Where-Object Name -eq 'ApplyCamera'
+        $applyCalls = @($apply.Body.Instructions | Where-Object { $_.Operand -is [Mono.Cecil.MethodReference] } | ForEach-Object { $_.Operand.Name })
+        foreach ($name in @('PanScale','ZoomDistance','GetEyeGlobalPosition','RotateEditorView')) {
+            if ($applyCalls -notcontains $name) { throw ('Missing navigation math: ' + $name) }; $ilChecks++
+        }
         if (!($apply.Body.Instructions | Where-Object { $_.Operand -is [Mono.Cecil.MethodReference] -and $_.Operand.Name -eq 'InitializeStandaloneCamera' })) { throw 'Camera initialization is not wired.' }; $ilChecks++
     } finally { $assembly.Dispose() }
 }

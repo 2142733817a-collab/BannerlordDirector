@@ -14,18 +14,18 @@ namespace BannerlordAnimationRender
         [DataMember] public string Directory { get; set; }
     }
 
-    internal sealed class GameDirectorOutputPreferenceStore
+    // Both settings files use bounded reads and atomic same-directory writes.
+    internal class GameDirectorPreferenceFile
     {
         private readonly string _file;
-        internal GameDirectorOutputPreferenceStore(string file) { _file = Path.GetFullPath(file); }
-        internal string Read()
+        internal GameDirectorPreferenceFile(string file) { _file = Path.GetFullPath(file); }
+        internal T ReadJson<T>() where T : class
         {
             if (!File.Exists(_file)) return null;
             ValidateParents();
             var info = new FileInfo(_file);
-            if (info.Length > 4096 || (info.Attributes & FileAttributes.ReparsePoint) != 0) throw new IOException("视频目录偏好文件无效。");
-            var data = GameDirectorProjectStorage.Deserialize<GameDirectorOutputPreference>(File.ReadAllText(_file, Encoding.UTF8));
-            return data != null && data.Version == 1 ? data.Directory : null;
+            if (info.Length > 4096 || (info.Attributes & FileAttributes.ReparsePoint) != 0) throw new IOException("偏好文件无效。");
+            return GameDirectorProjectStorage.Deserialize<T>(File.ReadAllText(_file, Encoding.UTF8));
         }
         private void ValidateParents()
         {
@@ -33,7 +33,7 @@ namespace BannerlordAnimationRender
                 if (current.Exists && (current.Attributes & FileAttributes.ReparsePoint) != 0) throw new IOException("偏好文件路径不能经过链接目录。");
             if (File.Exists(_file) && (File.GetAttributes(_file) & FileAttributes.ReparsePoint) != 0) throw new IOException("偏好文件不能是链接。");
         }
-        internal void Write(string directory)
+        internal void WriteJson<T>(T data)
         {
             ValidateParents(); Directory.CreateDirectory(Path.GetDirectoryName(_file)); ValidateParents();
             string temp = _file + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -41,13 +41,24 @@ namespace BannerlordAnimationRender
             {
                 using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
-                    byte[] bytes = Encoding.UTF8.GetBytes(GameDirectorProjectStorage.Serialize(new GameDirectorOutputPreference { Directory = directory }));
+                    byte[] bytes = Encoding.UTF8.GetBytes(GameDirectorProjectStorage.Serialize(data));
                     stream.Write(bytes, 0, bytes.Length); stream.Flush(true);
                 }
                 if (File.Exists(_file)) File.Replace(temp, _file, null); else File.Move(temp, _file);
             }
             finally { if (File.Exists(temp)) File.Delete(temp); }
         }
+    }
+
+    internal sealed class GameDirectorOutputPreferenceStore : GameDirectorPreferenceFile
+    {
+        internal GameDirectorOutputPreferenceStore(string file) : base(file) { }
+        internal string Read()
+        {
+            var data = ReadJson<GameDirectorOutputPreference>();
+            return data != null && data.Version == 1 ? data.Directory : null;
+        }
+        internal void Write(string directory) { WriteJson(new GameDirectorOutputPreference { Directory = directory }); }
     }
 
     // Only the user's confirmed preference is restored; plans never change it.
@@ -93,6 +104,26 @@ namespace BannerlordAnimationRender
             finally { if (File.Exists(probe)) File.Delete(probe); }
             PreferenceStore.Write(full);
             _videoDirectory = full; _outputConfirmed = true; return full;
+        }
+        internal static string BrowsePreset()
+        {
+            string path = null;
+            Exception failure = null;
+            var thread = new System.Threading.Thread(() => {
+                try
+                {
+                    using (var picker = new OpenFileDialog { Title = "导入导演短片预设", Filter = "短片预设 (*.json)|*.json",
+                        CheckFileExists = true, CheckPathExists = true, Multiselect = false, RestoreDirectory = true,
+                        DereferenceLinks = false, AddExtension = false })
+                    {
+                        if (picker.ShowDialog() == DialogResult.OK) path = picker.FileName;
+                    }
+                }
+                catch (Exception e) { failure = e; }
+            });
+            thread.SetApartmentState(System.Threading.ApartmentState.STA); thread.Start(); thread.Join();
+            if (failure != null) throw new InvalidOperationException("无法打开预设文件选择器。", failure);
+            return path;
         }
         public static string BrowseOutput(string current)
         {

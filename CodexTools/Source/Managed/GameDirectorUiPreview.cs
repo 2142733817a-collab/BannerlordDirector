@@ -13,7 +13,7 @@ namespace BannerlordAnimationRender
                 CameraPreviewActive = active;
                 OnPropertyChanged("CameraPreviewActive"); NotifySceneTool();
             }
-            if (!active || outputWidth <= 0 || outputHeight <= 0 || !FinitePositive(width) || !FinitePositive(height) || !FinitePositive(inverseScale)) { PreviewBars.Clear(); return; }
+            if (!active || outputWidth <= 0 || outputHeight <= 0 || !FinitePositive(width) || !FinitePositive(height) || !FinitePositive(inverseScale)) { if (PreviewBars.Count != 0) PreviewBars.Clear(); return; }
             var fit = GameDirectorPreviewMath.Fit(outputWidth / (double)outputHeight, width / height);
             float x = (float)fit[0] * width * inverseScale, y = (float)fit[1] * height * inverseScale;
             float w = width * inverseScale, h = height * inverseScale;

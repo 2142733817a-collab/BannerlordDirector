@@ -7,7 +7,7 @@ namespace BannerlordAnimationRender
     {
         // A screen-space selection marker, not a collision hull or native contour.
         [DataSourceProperty] public MBBindingList<GameDirectorRouteOverlayVM> SelectedActorOverlay { get; private set; } = new MBBindingList<GameDirectorRouteOverlayVM>();
-        internal void ClearSelectedActorOverlay(){SelectedActorOverlay.Clear();}
+        internal void ClearSelectedActorOverlay(){if (SelectedActorOverlay.Count != 0) SelectedActorOverlay.Clear();}
         internal void RefreshSelectedActorOverlay(float[] foot,float[] head,float width,float height,float inverseScale)
         {
             if(WorkspaceModalVisible || (_state!=null && _state.RecordingActive) || !ValidRoutePoint(foot) || !ValidRoutePoint(head) || foot[2]<=.05f || head[2]<=.05f || !FinitePositive(width) || !FinitePositive(height) || !FinitePositive(inverseScale)) {ClearSelectedActorOverlay();return;}

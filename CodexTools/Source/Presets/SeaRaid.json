@@ -1,0 +1,46 @@
+{
+  "Schema": "BannerlordDirector.Film/1",
+  "Name": "海寇入侵斯特吉亚",
+  "Scene": "sturgia_castle_siege_001",
+  "WallLevel": 1,
+  "BrokenWall": "right",
+  "BellSeconds": 2.8,
+  "Season": 2,
+  "TimeOfDay": 8.5,
+  "ChargeAt": 8,
+  "Attackers": {
+    "Position": [563.5, 552.59033, 67.84144],
+    "DirectionRadians": 0.12028988,
+    "Strategy": "attack",
+    "RowWidth": 8,
+    "Spacing": 1.2,
+    "Troops": [
+      { "CharacterId": "sea_raiders_raider", "Count": 8 },
+      { "CharacterId": "sea_raiders_bandit", "Count": 6 },
+      { "CharacterId": "sea_raiders_chief", "Count": 2 }
+    ]
+  },
+  "Defenders": {
+    "Position": [560.5, 577.40967, 73.64139],
+    "DirectionRadians": -3.02130277,
+    "Strategy": "defend",
+    "RowWidth": 8,
+    "Spacing": 1.2,
+    "Troops": [
+      { "CharacterId": "sturgian_warrior", "Count": 8 },
+      { "CharacterId": "sturgian_soldier", "Count": 4 },
+      { "CharacterId": "sturgian_militia_spearman", "Count": 4 }
+    ]
+  },
+  "Ambience": ["event:/mission/ambient/area/plains", "event:/mission/ambient/detail/birds_taiga"],
+  "Shots": [
+    {
+      "Kind": "wide", "Seconds": 7, "Fov": 46, "Height": 7, "Distance": 35, "Side": 8,
+      "From": [574, 530, 75.5],
+      "To": [572, 534.5, 74.5],
+      "LookAt": [563.5, 568, 73.5]
+    },
+    { "Kind": "follow", "Seconds": 8,  "Fov": 43, "Height": 2.7,  "Distance": 5.2, "Side": 3.5 },
+    { "Kind": "clash",  "Seconds": 15, "Fov": 43, "Height": 2.4,  "Distance": 6.2, "Side": 1.8 }
+  ]
+}

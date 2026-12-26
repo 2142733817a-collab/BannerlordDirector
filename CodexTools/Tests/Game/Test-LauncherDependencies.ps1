@@ -9,7 +9,9 @@ function Check([bool]$condition,[string]$message) {
     $checks.Add($message)
 }
 $resolved = @(& $verifier -GameRoot $GameRoot -ManifestPath $source)
-Check ($resolved.Count -eq 8) 'All eight declared dependencies resolve to installed module IDs'
+Check (($resolved.id -join ',') -ceq 'Native,SandBoxCore,CustomBattle,Sandbox') 'The declared dependencies are exactly the four original game modules'
+[xml]$module = Get-Content -LiteralPath $source -Raw -Encoding UTF8
+Check (!$module.Module.DependedModuleMetadatas) 'No hidden third-party load order constraints remain'
 foreach ($item in $resolved) { Check ([string]::Equals($item.id,$item.installed_id,[StringComparison]::Ordinal)) ('Exact installed ID: ' + $item.id) }
 $sandbox = @($resolved | Where-Object id -CEQ 'Sandbox')
 Check ($sandbox.Count -eq 1 -and (Split-Path -Leaf (Split-Path -Parent $sandbox[0].installed_manifest)) -ceq 'SandBox') 'Sandbox ID is checked independently from its SandBox directory'
@@ -40,5 +42,5 @@ foreach ($case in @('wrong_case','missing_id','future_version','duplicate_id')) 
     source_manifest_sha256=(Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInvariant()
     verifier_sha256=(Get-FileHash -LiteralPath $verifier -Algorithm SHA256).Hash.ToLowerInvariant()
     actual_launcher_started=$false;actual_ui_checkbox_verified=$false
-} | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $taskTools 'Reports\launcher-dependencies-v0.8.12.json') -Encoding UTF8
+} | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $taskTools 'Reports\launcher-dependencies-v0.9.4.json') -Encoding UTF8
 Write-Output "Launcher dependency checks passed: $($checks.Count); incorrect ID case, missing module, too-old version and duplicate declarations rejected."

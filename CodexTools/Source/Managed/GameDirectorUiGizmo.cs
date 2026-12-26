@@ -16,7 +16,7 @@ namespace BannerlordAnimationRender
             OnPropertyChanged("WorkspaceEnabled");
             OnPropertyChanged("SceneHint");
         }
-        internal void ClearGizmoOverlay() { GizmoOverlay.Clear(); _gizmoItemsUsed=0; }
+        internal void ClearGizmoOverlay() { if (GizmoOverlay.Count != 0) GizmoOverlay.Clear(); _gizmoItemsUsed=0; }
         internal void BeginGizmoOverlayFrame() { _gizmoItemsUsed=0; }
         internal void PutGizmoOverlayItem(float x,float y,float w,float h,float rotation,string color,string label="")
         {

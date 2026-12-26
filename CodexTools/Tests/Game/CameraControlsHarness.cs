@@ -21,6 +21,24 @@ internal static class CameraControlsHarness
     {
         try
         {
+            Check(Near(GameDirectorCameraPolicy.EditorFovRadians, (float)(65.0 * Math.PI / 180)),
+                "standalone editor uses the native unzoomed 65 degree vertical FOV");
+            Check(GameDirectorCameraPolicy.PanScale(10, GameDirectorCameraPolicy.EditorFovRadians, 1080) >
+                GameDirectorCameraPolicy.PanScale(10, (float)(46 * Math.PI / 180), 1080),
+                "editor view is wider than the preset's authored opening lens");
+            float speedScale = GameDirectorCameraPolicy.AdjustSpeed(1,120,false);
+            Check(Near(speedScale,1.25f) && Near(GameDirectorCameraPolicy.AdjustSpeed(speedScale,-120,false),1), "wheel speed is reversible per 120 units");
+            Check(Near(GameDirectorCameraPolicy.AdjustSpeed(7,120,true),1), "middle reset takes priority");
+            Check(Near(GameDirectorCameraPolicy.AdjustSpeed(16,120,false),16) &&
+                Near(GameDirectorCameraPolicy.AdjustSpeed(.0625f,-120,false),.0625f), "bounded fly speed");
+            Check(Near(GameDirectorCameraPolicy.AdjustSpeed(1,float.NaN,false),1), "invalid wheel delta ignored");
+            Check(Near(GameDirectorCameraPolicy.PanScale(10,(float)Math.PI/2,1000),.02f) &&
+                Near(GameDirectorCameraPolicy.PanScale(20,(float)Math.PI/2,2000),.02f), "screen pan scales with depth and resolution");
+            Check(GameDirectorCameraPolicy.PanScale(-1,1,100)==0 && GameDirectorCameraPolicy.PanScale(1,1,0)==0 &&
+                GameDirectorCameraPolicy.PanScale(1,float.NaN,100)==0, "invalid projection produces no pan");
+            Check(Near(GameDirectorCameraPolicy.ZoomDistance(10,120),2) && Near(GameDirectorCameraPolicy.ZoomDistance(8,-120),-2), "Alt wheel pushes and pulls about subject");
+            Check(GameDirectorCameraPolicy.ZoomDistance(.2f,120)==0 && GameDirectorCameraPolicy.ZoomDistance(.2f,-120)<0,
+                "stopping at a subject does not prevent zooming back out");
             float x, y, z;
             GameDirectorCameraPolicy.Movement(true,false,false,false,false,false,4,out x,out y,out z);
             Check(Near(x,0) && Near(y,4) && Near(z,0),"W moves forward");

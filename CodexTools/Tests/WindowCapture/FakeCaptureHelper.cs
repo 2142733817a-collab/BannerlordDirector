@@ -9,6 +9,9 @@ public static class FakeCaptureHelper
         int mode = int.Parse(args[Array.IndexOf(args, "--fps") + 1]);
         Stream stream = Console.OpenStandardOutput();
         var writer = new BinaryWriter(stream);
+        if (mode == 20) { Console.Error.WriteLine("BARC error: target PID is not a Bannerlord game process"); return 2; }
+        if (mode == 21) { Console.Error.WriteLine("BARC error: launcher game engine is not loaded"); return 2; }
+        if (mode == 22) { Console.Error.WriteLine("BARC host=launcher-engine pid=34780"); }
         if (mode == 14) { Console.Error.WriteLine("Synthetic HDR rejection before header"); return 2; }
         if (mode == 10) { Thread.Sleep(800); return 0; }
         byte[] magic = mode == 2 ? new byte[] { 1, 2, 3, 4 } : new byte[] { 66, 65, 82, 67 };

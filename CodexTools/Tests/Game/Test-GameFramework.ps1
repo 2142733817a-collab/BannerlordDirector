@@ -1,12 +1,10 @@
 ﻿param(
     [string]$GameRoot = 'F:\steam\steamapps\common\Mount & Blade II Bannerlord',
-    [string]$AssemblyPath = '',
-    [string]$FrameworkRoot = ''
+    [string]$AssemblyPath = ''
 )
 $ErrorActionPreference = 'Stop'
 $toolsRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 if (!$AssemblyPath) { $AssemblyPath = Join-Path $toolsRoot 'Build\GameManaged\BannerlordAnimationRender.dll' }
-if (!$FrameworkRoot) { $FrameworkRoot = Join-Path $GameRoot 'Modules' }
 $cecilPath = (Join-Path $(if ([string]::IsNullOrWhiteSpace($env:NUGET_PACKAGES)) { Join-Path $env:USERPROFILE '.nuget\packages' } else { $env:NUGET_PACKAGES }) 'mono.cecil\0.11.6\lib\net40\Mono.Cecil.dll')
 Add-Type -Path $cecilPath
 function Read-Assembly([string]$Path) { [Mono.Cecil.AssemblyDefinition]::ReadAssembly($Path) }
@@ -21,91 +19,59 @@ function Calls($Method, [string]$Name) {
 }
 $assembly = Read-Assembly $AssemblyPath
 try {
-    $references = @($assembly.MainModule.AssemblyReferences | ForEach-Object { $_.Name })
+    $references = @($assembly.MainModule.AssemblyReferences.Name)
     foreach ($name in @('0Harmony', 'Bannerlord.ButterLib', 'Bannerlord.UIExtenderEx', 'MCMv5', 'Microsoft.Extensions.Logging.Abstractions')) {
-        Require ($references -contains $name) "Built director does not actually reference $name"
+        Require ($references -notcontains $name) "Unexpected client dependency: $name"
     }
-    $framework = Type-Named $assembly 'BannerlordAnimationRender.GameDirectorFramework'
-    $install = $framework.Methods | Where-Object Name -eq 'Install'
-    Require (@(Calls $install '*HarmonyLib.Harmony::Patch(*)').Count -eq 1) 'Expected exactly one explicitly scoped Harmony patch'
-    Require (@(Calls $install '*BannerlordAnimationRender.GameDirectorScenarioNpcHook::Install(*)').Count -eq 1) 'The precise borrowed-NPC hook is not installed'
-    Require (@(Calls $install '*::PatchAll(*)').Count -eq 0) 'Unbounded PatchAll is not permitted'
-    Require (@($install.Body.Instructions | Where-Object { $_.OpCode.Name -eq 'ldstr' -and $_.Operand -eq 'GetEscapeMenuItems' }).Count -eq 1) 'Esc patch target changed'
-    $cleanup = $framework.Methods | Where-Object Name -eq 'Uninstall'
-    Require (@(Calls $cleanup '*HarmonyLib.Harmony::UnpatchAll(System.String)').Count -eq 1) 'Cleanup must use the scoped installed Harmony API'
-    Require (@($cleanup.Body.Instructions | Where-Object { $_.OpCode.Name -eq 'ldstr' -and $_.Operand -eq 'BannerlordAnimationRender.Director' }).Count -eq 1) 'Harmony cleanup must pass our owner ID explicitly'
-    Require (@(Calls $cleanup '*Bannerlord.UIExtenderEx.UIExtender::Deregister(*)').Count -eq 1) 'Missing UI extender lifecycle cleanup'
-    $hotkeyRead = $framework.Methods | Where-Object Name -eq 'IsOpenKeyPressed'
-    Require (@(Calls $hotkeyRead '*Bannerlord.ButterLib.Extensions.IInputContextExtensions::IsHotKeyPressed*').Count -eq 1) 'Configured ButterLib hotkey is not consumed'
-    $missionView = Type-Named $assembly 'BannerlordAnimationRender.GameDirectorMissionView'
-    $missionTick = $missionView.Methods | Where-Object Name -eq 'OnMissionScreenTick'
-    Require (@(Calls $missionTick '*BannerlordAnimationRender.GameDirectorFramework::IsOpenKeyPressed(*)').Count -eq 1) 'Mission input does not use the configured framework hotkey'
-    Require (@(Calls $missionTick '*BannerlordAnimationRender.GameDirectorDefaults::Read(*)').Count -ge 1) 'Mission camera does not consume global defaults'
-    $serviceInit = $framework.Methods | Where-Object Name -eq 'InitializeServices'
-    Require (@(Calls $serviceInit '*Bannerlord.ButterLib.HotKeys.HotKeyManager::CreateWithOwnCategory(*)').Count -eq 1) 'Own configurable hotkey category is missing'
-    Require (@(Calls $serviceInit '*Microsoft.Extensions.Logging.ILoggerFactory::CreateLogger(*)').Count -eq 1) 'ButterLib logging provider is not used'
-    Require (@(Calls $serviceInit '*BannerlordAnimationRender.GameDirectorScenarioNpcHook::Install(*)').Count -eq 1) 'SandBox late-load NPC hook retry is missing'
-    $npcHook = Type-Named $assembly 'BannerlordAnimationRender.GameDirectorScenarioNpcHook'
-    $npcInstall = $npcHook.Methods | Where-Object Name -eq 'Install'
-    Require (@(Calls $npcInstall '*HarmonyLib.Harmony::Patch(*)').Count -eq 1) 'Expected one precise NPC method patch'
-    foreach ($literal in @('SandBox','SandBox.AgentNavigator','OwnerAgent','Tick')) {
-        Require (@($npcInstall.Body.Instructions | Where-Object { $_.OpCode.Name -eq 'ldstr' -and $_.Operand -eq $literal }).Count -eq 1) "NPC exact API contract changed: $literal"
-    }
-    Require (@(Calls $npcInstall '*::PatchAll(*)').Count -eq 0) 'NPC hook must not patch an entire assembly'
-    $npcPrefix = $npcHook.Methods | Where-Object Name -eq 'BeforeNavigatorTick'
-    Require (@(Calls $npcPrefix '*BannerlordAnimationRender.GameDirectorRuntime::IsAgentDirected(*)').Count -eq 1) 'NPC prefix must only arbitrate an explicitly directed agent'
-    $postfix = $framework.Methods | Where-Object Name -eq 'AppendDirectorEntry'
-    Require (@(Calls $postfix '*TaleWorlds.MountAndBlade.Mission::EndMission(*)').Count -eq 0) 'Opening director must not end the active Mission'
-    Require (@(Calls $postfix '*TaleWorlds.MountAndBlade.MBGameManager::EndGame(*)').Count -eq 0) 'Opening director must not end the current game'
-    Require (@($framework.Fields | Where-Object { $_.FieldType.FullName -like '*FieldInfo*' }).Count -eq 0) 'Esc integration must not poll the private DataSource field'
-    $subModule = Type-Named $assembly 'BannerlordAnimationRender.SubModule'
-    $log = $subModule.Methods | Where-Object Name -eq 'Log'
-    Require (@(Calls $log '*BannerlordAnimationRender.GameDirectorFramework::TryLog(*)').Count -eq 1) 'Existing director diagnostics do not use the ButterLib provider'
+    $entry = Type-Named $assembly 'BannerlordAnimationRender.GameDirectorMissionEntry'
+    $attach = $entry.Methods | Where-Object Name -eq 'AttachToExistingMission'
+    Require (@(Calls $attach '*MissionScreen::RegisterView(*)').Count -eq 1) 'Passive view is registered before mission screen initialization'
+    Require (@(Calls $attach '*::AddMissionView(*)').Count -eq 0) 'Passive view must not be initialized twice'
+    $layer = $entry.Methods | Where-Object Name -eq 'OnLayerAdded'
+    Require (@(Calls $layer '*GauntletLayer::GetMovieIdentifier(*)').Count -eq 1) 'Native Esc movie lookup missing'
+    Require (@(Calls $layer '*GauntletMovieIdentifier::get_DataSource(*)').Count -eq 1) 'Menu must use the public movie DataSource'
+    $keys = $entry.Methods | Where-Object Name -eq 'IsOpenKeyPressed'
+    Require (@(Calls $keys '*IInputContext::IsKeyPressed(*)').Count -eq 1) 'Hotkey must honor mission input restrictions'
+    $view = Type-Named $assembly 'BannerlordAnimationRender.GameDirectorMissionView'
+    $tick = $view.Methods | Where-Object Name -eq 'OnMissionScreenTick'
+    Require (@(Calls $tick '*GameDirectorMissionEntry::IsOpenKeyPressed(*)').Count -eq 1) 'Mission hotkey is unused'
+    Require (@(Calls ($view.Methods | Where-Object Name -eq 'OnMissionScreenFinalize') '*GameDirectorMissionEntry::Unbind(*)').Count -eq 1) 'Missing menu teardown'
+    Require (@(Calls ($view.Methods | Where-Object Name -eq 'OnMissionScreenInitialize') '*GameDirectorMissionEntry::Bind(*)').Count -eq 1) 'Missing menu lifecycle binding'
+    $module = Type-Named $assembly 'BannerlordAnimationRender.SubModule'
+    Require (@(Calls ($module.Methods | Where-Object Name -eq 'OnMissionBehaviorInitialize') '*GameDirectorMissionEntry::AttachToExistingMission(*)').Count -eq 1) 'Missing passive entry installation'
+    Require (@(Calls ($module.Methods | Where-Object Name -eq 'Log') '*GameDirectorDefaultValues::get_DiagnosticLogging(*)').Count -eq 1) 'Diagnostics ignore the local setting'
+} finally { $assembly.Dispose() }
 
-    $settings = Type-Named $assembly 'BannerlordAnimationRender.GameDirectorSettings'
-    Require ($settings.BaseType.FullName.StartsWith('MCM.Abstractions.Base.Global.AttributeGlobalSettings`1<',[StringComparison]::Ordinal)) 'Defaults must use MCM Global scope for standalone scenes'
-    $configurable = @($settings.Properties | Where-Object { @($_.CustomAttributes | Where-Object { $_.AttributeType.Namespace -eq 'MCM.Abstractions.Attributes.v2' }).Count -gt 0 })
-    Require ($configurable.Count -eq 8) 'Unexpected settings count'
-    foreach ($property in $configurable) {
-        $attribute = $property.CustomAttributes | Where-Object { $_.AttributeType.Namespace -eq 'MCM.Abstractions.Attributes.v2' } | Select-Object -First 1
-        $noRestart = @($attribute.Properties | Where-Object { $_.Name -eq 'RequireRestart' -and $_.Argument.Value -eq $false }).Count -eq 1
-        Require $noRestart "Setting unexpectedly needs a restart: $($property.Name)"
-    }
-    $mixin = Type-Named $assembly 'BannerlordAnimationRender.GameDirectorEscapeMixin'
-    Require (@($mixin.CustomAttributes | Where-Object { $_.AttributeType.FullName -eq 'Bannerlord.UIExtenderEx.Attributes.ViewModelMixinAttribute' }).Count -eq 1) 'Esc ViewModel mixin registration is missing'
-    foreach ($name in @('GameDirectorEscAvailable', 'GameDirectorEscHint')) {
-        Require (@($mixin.Properties | Where-Object { $_.Name -eq $name -and @($_.CustomAttributes | Where-Object { $_.AttributeType.FullName -eq 'TaleWorlds.Library.DataSourceProperty' }).Count -eq 1 }).Count -eq 1) "Missing actual prefab binding: $name"
-    }
-    $patch = Type-Named $assembly 'BannerlordAnimationRender.GameDirectorEscapeHintPatch'
-    $attribute = $patch.CustomAttributes | Where-Object { $_.AttributeType.FullName -eq 'Bannerlord.UIExtenderEx.Attributes.PrefabExtensionAttribute' } | Select-Object -First 1
-    Require ($attribute.ConstructorArguments[0].Value -eq 'EscapeMenu') 'UI patch must target only the original Esc movie'
-    [xml]$original = Get-Content -LiteralPath (Join-Path $GameRoot 'Modules\Native\GUI\Prefabs\EscapeMenu.xml') -Raw
-    Require ($original.SelectNodes([string]$attribute.ConstructorArguments[1].Value).Count -eq 1) 'Esc hint XPath does not match exactly one current native container'
-    $contentMethod = $patch.Methods | Where-Object Name -eq 'GetContent'
-    $xmlText = @($contentMethod.Body.Instructions | Where-Object { $_.OpCode.Name -eq 'ldstr' -and $_.Operand -like '<TextWidget*' })
-    Require ($xmlText.Count -eq 1) 'Expected a single inserted bound widget'
-    [xml]$hint = [string]$xmlText[0].Operand
-    Require ($hint.TextWidget.Text -eq '@GameDirectorEscHint') 'Esc hint text is not data-bound'
-    Require ($hint.TextWidget.IsVisible -eq '@GameDirectorEscAvailable') 'Esc hint must be conditional on this mission entry'
-}
-finally { $assembly.Dispose() }
-
-# Exact live API shapes, read with Cecil only: no game assembly or bootstrap code is executed.
 $native = Read-Assembly (Join-Path $GameRoot 'Modules\Native\bin\Win64_Shipping_Client\TaleWorlds.MountAndBlade.GauntletUI.dll')
-$butter = Read-Assembly (Join-Path $FrameworkRoot 'Bannerlord.ButterLib\bin\Win64_Shipping_Client\Bannerlord.ButterLib.dll')
-$uie = Read-Assembly (Join-Path $FrameworkRoot 'Bannerlord.UIExtenderEx\bin\Win64_Shipping_Client\Bannerlord.UIExtenderEx.dll')
-$mcm = Read-Assembly (Join-Path $FrameworkRoot 'Bannerlord.MBOptionScreen\bin\Win64_Shipping_Client\MCMv5.dll')
+$client = Read-Assembly (Join-Path $GameRoot 'bin\Win64_Shipping_Client\TaleWorlds.MountAndBlade.dll')
 try {
-    $escape = Type-Named $native 'TaleWorlds.MountAndBlade.GauntletUI.Mission.Singleplayer.MissionGauntletSingleplayerEscapeMenu'
-    $target = @($escape.Methods | Where-Object { $_.Name -eq 'GetEscapeMenuItems' -and $_.Parameters.Count -eq 0 -and !$_.IsStatic })
-    Require ($target.Count -eq 1 -and $target[0].ReturnType.FullName -eq 'System.Collections.Generic.List`1<TaleWorlds.MountAndBlade.ViewModelCollection.EscapeMenu.EscapeMenuItemVM>') 'Native managed Esc contract mismatch'
-    $hotkey = Type-Named $butter 'Bannerlord.ButterLib.HotKeys.HotKeyManager'
-    Require (@($hotkey.Methods | Where-Object { $_.Name -eq 'CreateWithOwnCategory' -and $_.IsPublic -and $_.Parameters.Count -eq 2 }).Count -eq 1) 'Missing ButterLib hotkey API'
-    $uiType = Type-Named $uie 'Bannerlord.UIExtenderEx.UIExtender'
-    Require (@($uiType.Methods | Where-Object { $_.Name -eq 'Register' -and $_.IsPublic -and $_.Parameters.Count -eq 1 -and $_.Parameters[0].ParameterType.FullName -eq 'System.Collections.Generic.IEnumerable`1<System.Type>' }).Count -eq 1) 'UIExtender exact-type registration API mismatch'
-    Require ((Type-Named $mcm 'MCM.Abstractions.Base.Global.AttributeGlobalSettings`1').IsPublic) 'MCM global setting API is not public'
-}
-finally { $native.Dispose(); $butter.Dispose(); $uie.Dispose(); $mcm.Dispose() }
+    $escape = Type-Named $native 'TaleWorlds.MountAndBlade.GauntletUI.Mission.MissionGauntletEscapeMenuBase'
+    $toggle = $escape.Methods | Where-Object Name -eq 'OnEscapeMenuToggled'
+    $load = @(Calls $toggle '*GauntletLayer::LoadMovie(*)')
+    $add = @(Calls $toggle '*::AddLayer(*)')
+    Require ($load.Count -eq 1 -and $add.Count -eq 1 -and $load[0].Offset -lt $add[0].Offset) 'Menu must be loaded before native layer notification'
+    Require (@($toggle.Body.Instructions | Where-Object { $_.Operand -eq 'MissionEscapeMenu' }).Count -eq 1) 'Mission Esc layer name changed'
+    $single = Type-Named $native 'TaleWorlds.MountAndBlade.GauntletUI.Mission.Singleplayer.MissionGauntletSingleplayerEscapeMenu'
+    Require (@(($single.Methods | Where-Object Name -eq '.ctor').Body.Instructions | Where-Object { $_.Operand -eq 'EscapeMenu' }).Count -eq 1) 'Native Esc movie name changed'
+    $finish = (Type-Named $client 'TaleWorlds.MountAndBlade.MissionState').Methods | Where-Object Name -eq 'FinishMissionLoading'
+    $registered = @(Calls $finish '*::OnMissionAfterStarting(*)')
+    $started = @(Calls $finish '*Mission::AfterStart(*)')
+    $loaded = @(Calls $finish '*::OnMissionLoadingFinished(*)')
+    Require ($registered.Count -eq 1 -and $started.Count -eq 1 -and $loaded.Count -eq 1 -and $registered[0].Offset -lt $started[0].Offset -and $started[0].Offset -lt $loaded[0].Offset) 'Recheck mission view registration order'
+} finally { $native.Dispose(); $client.Dispose() }
+
+$folder = Join-Path $toolsRoot 'Build\EntryLifecycle'
+New-Item -ItemType Directory -Path $folder -Force | Out-Null
+$dotnet = (Get-Command dotnet -ErrorAction Stop).Source
+$compiler = Join-Path (Split-Path $dotnet) ('sdk\' + (& $dotnet --version).Trim() + '\Roslyn\bincore\csc.dll')
+$framework = if ($env:FrameworkPathOverride) { $env:FrameworkPathOverride } else { 'C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.7.2' }
+$exe = Join-Path $folder 'MenuHarness.exe'
+$compile = @($compiler,'/nologo','/noconfig','/nostdlib+','/target:exe','/platform:x64','/langversion:7.3','/warnaserror+',('/out:'+$exe))
+foreach ($name in @('mscorlib.dll','System.dll','System.Core.dll')) { $compile += '/reference:' + (Join-Path $framework $name) }
+& $dotnet @compile (Join-Path $toolsRoot 'Source\Managed\GameDirectorMissionEntry.cs') (Join-Path $toolsRoot 'Source\Managed\GameDirectorSettingsPolicy.cs') (Join-Path $PSScriptRoot 'MissionEntryHarness.cs')
+if ($LASTEXITCODE) { throw 'Native entry lifecycle fixture compilation failed.' }
+& $exe
+if ($LASTEXITCODE) { throw 'Native entry lifecycle regression.' }
 
 # Exercise hostile and saved-input normalization without loading any engine/framework code.
 $policySource = Get-Content -LiteralPath (Join-Path $toolsRoot 'Source\Managed\GameDirectorSettingsPolicy.cs') -Raw
@@ -123,4 +89,4 @@ $normalized = [BannerlordAnimationRender.GameDirectorSettingsPolicy]::Normalize(
 Require ($normalized.FreeCameraSpeed -eq 4 -and $normalized.FastCameraMultiplier -eq 3) 'Nonfinite settings must use safe defaults'
 Require ($normalized.DefaultFieldOfView -eq 100 -and $normalized.DefaultRouteStepSeconds -eq [float]0.1 -and $normalized.DefaultWalkSpeed -eq 8 -and $normalized.FollowDistance -eq [float]0.5) 'Settings bounds were not enforced'
 Require ($bad.DefaultWalkSpeed -eq 100 -and !$normalized.Equals($bad)) 'Normalization must snapshot rather than mutate the saved settings'
-Write-Output 'Game framework checks passed: four real API integrations; exactly scoped Esc/NPC hooks; native prefab bindings; global settings bounds. No game runtime was launched.'
+Write-Output 'Native entry metadata, public movie registration order, isolated input lifecycle and settings checks passed. No game was launched.'

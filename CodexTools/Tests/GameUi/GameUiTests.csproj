@@ -9,6 +9,7 @@
     <GameBin>$(GameRoot)\bin\Win64_Shipping_Client</GameBin>
   </PropertyGroup>
   <ItemGroup>
+    <Reference Include="System.Numerics.Vectors"><HintPath>$(GameBin)\System.Numerics.Vectors.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="System.Runtime.Serialization"/><Reference Include="System.Xml.Linq"/><Reference Include="System.Windows.Forms"/>
     <Reference Include="TaleWorlds.Library"><HintPath>$(GameBin)\TaleWorlds.Library.dll</HintPath></Reference>
     <Reference Include="TaleWorlds.Localization"><HintPath>$(GameBin)\TaleWorlds.Localization.dll</HintPath></Reference>
@@ -33,9 +34,10 @@
     <Compile Include="..\..\Source\Managed\GameDirectorPreviewMath.cs"/>
     <Compile Include="GameUiCameraDraftContracts.cs"/>
     <Compile Include="..\..\Source\Managed\GameDirectorGizmoMath.cs;..\..\Source\Managed\GameDirectorGizmoData.cs;..\..\Source\Managed\GameDirectorMissionView.Gizmo.cs"/>
+    <EmbeddedResource Include="..\..\Source\Presets\SeaRaid.json" LogicalName="BannerlordAnimationRender.SeaRaid.json" />
     <Compile Include="..\..\Source\Managed\GameDirectorScreen.cs;..\..\Source\Managed\GameDirectorMissionView.cs;..\..\Source\Managed\GameDirectorMissionView.Recording.cs"/>
     <Compile Include="..\..\Source\Managed\GameDirectorRuntime.Data.cs;..\..\Source\Managed\EditorResourceCatalog.cs;..\..\Source\Managed\EditorRoutePlan.cs"/>
-    <Compile Include="..\..\Source\Managed\GameDirectorProjectStorage.cs;..\..\Source\Managed\GameDirectorRecordingPaths.cs;..\..\Source\Managed\GameDirectorRecordingData.cs;..\..\Source\Managed\GameDirectorScenarioOptions.cs;..\..\Source\Managed\GameDirectorSettingsPolicy.cs"/>
-    <Compile Include="GameUiContractStubs.cs;GameUiTests.cs;GameUiEditingContracts.cs;GameUiLayoutContracts.cs;GameUiCharacterContracts.cs;GameUiCameraHelperContracts.cs"/>
+    <Compile Include="..\..\Source\Managed\GameDirectorProjectStorage.cs;..\..\Source\Managed\GameDirectorRecordingPaths.cs;..\..\Source\Managed\GameDirectorRecordingData.cs;..\..\Source\Managed\GameDirectorScenarioOptions.cs;..\..\Source\Managed\GameDirectorFilmPreset.cs;..\..\Source\Managed\GameDirectorSettingsPolicy.cs;..\..\Source\Managed\GameDirectorSettings.cs"/>
+    <Compile Include="GameUiContractStubs.cs;GameUiTests.cs;GameUiWorkflowContracts.cs;GameUiEditingContracts.cs;GameUiLayoutContracts.cs;GameUiCharacterContracts.cs;GameUiCameraHelperContracts.cs"/>
   </ItemGroup>
 </Project>

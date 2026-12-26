@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.IO;
 using System.Xml;
 using BannerlordAnimationRender;
 
@@ -76,7 +77,9 @@ namespace TaleWorlds.Engine
         public static string[] GetModulesNames() { return ActiveModules; }
         public static string[] GetSingleModuleScenesOfModule(string module) { return Scenes[module]; }
         public static bool PathExists=true;
-        public static bool TryGetFullFilePathOfScene(string scene,out string path) { ++PathCalls;path="synthetic/"+scene;return PathExists; }
+        public static readonly string SceneRoot=Path.Combine(Path.GetTempPath(),"BAR-entry-"+Guid.NewGuid().ToString("N"));
+        public static string FileFor(string scene) { return Path.Combine(SceneRoot,scene+".xscene"); }
+        public static bool TryGetFullFilePathOfScene(string scene,out string path) { ++PathCalls;path=FileFor(scene);return PathExists; }
     }
 }
 namespace TaleWorlds.MountAndBlade
@@ -189,7 +192,15 @@ namespace BannerlordAnimationRender
     public static class GameDirectorScreen { public static int Shows; public static void ShowScenePicker() { ++Shows; } }
     public sealed class GameDirectorMissionLogic:TaleWorlds.MountAndBlade.MissionLogic { }
     public sealed class GameDirectorScenarioLogic:TaleWorlds.MountAndBlade.MissionLogic { public bool IsStandalone=true; }
-    public static class GameDirectorScenarioCatalog { public static GameDirectorScenarioDescriptor Classify(string scene) { return new GameDirectorScenarioDescriptor { SceneName=scene,Kind="scene" }; } }
+    public static class GameDirectorScenarioCatalog
+    {
+        public static GameDirectorScenarioDescriptor Classify(string scene)
+        {
+            if (scene=="scene_c") return new GameDirectorScenarioDescriptor { SceneName=scene,Kind="town",
+                SupportsSiege=true,SupportsWallLevels=true,WallSceneNames=new[]{"scene_a","scene_b","variant_bad"} };
+            return new GameDirectorScenarioDescriptor { SceneName=scene,Kind="scene" };
+        }
+    }
     // Peer stubs isolate entry ownership and focus tests. Actual native scene
     // initialization and scenario behavior are covered by their own API suite.
     public static class GameDirectorScenarioAdapter
@@ -222,8 +233,23 @@ public static class EntryHarness
     private static XmlDocument Document(string text) { var doc=new XmlDocument { XmlResolver=null };doc.LoadXml(text);return doc; }
     public static int Main()
     {
-        try { Run();Console.WriteLine("Game entry checks="+_checks+" PASS; synthetic APIs only");return 0; }
+        string root=TaleWorlds.Engine.Utilities.SceneRoot;
+        Directory.CreateDirectory(root);
+        try
+        {
+            foreach (string scene in new[] {"scene_a","scene_b","scene_c"})
+                File.WriteAllText(TaleWorlds.Engine.Utilities.FileFor(scene),"<scene><child name='城镇'/></scene>");
+            Run();
+            Console.WriteLine("Game entry checks="+_checks+" PASS; synthetic APIs only");
+            return 0;
+        }
         catch(Exception error) { Console.WriteLine("FAIL: "+error);return 1; }
+        finally
+        {
+            foreach (string scene in new[] {"scene_a","scene_b","scene_c","variant_bad"})
+                File.Delete(TaleWorlds.Engine.Utilities.FileFor(scene));
+            Directory.Delete(root);
+        }
     }
     private static void Run()
     {
@@ -254,7 +280,42 @@ public static class EntryHarness
         Check(TaleWorlds.MountAndBlade.MBGameManager.Starts==0,"unknown/unloaded scene cannot start a game");
         TaleWorlds.Engine.Utilities.PathExists=false;GameDirectorEntry.StartStandaloneScene("scene_a");
         Check(TaleWorlds.MountAndBlade.MBGameManager.Starts==0,"missing native scene lookup rejects game creation");
-        TaleWorlds.Engine.Utilities.PathExists=true;GameDirectorEntry.StartStandaloneScene("scene_a");
+        TaleWorlds.Engine.Utilities.PathExists=true;
+        var town=new GameDirectorScenarioOptions { SceneName="scene_c", Kind="town", WallLevel=3 };
+        string variant=TaleWorlds.Engine.Utilities.FileFor("variant_bad");
+        int closes=0;
+        Action close=()=>{ ++closes; Check(TaleWorlds.MountAndBlade.MBGameManager.Starts==0,"close picker after validation and before starting the loader"); };
+        string rejection=GameDirectorEntry.StartStandaloneScene(town,close);
+        Check(rejection!=null && rejection.Contains("variant_bad") && closes==0,"missing variant keeps picker and reports the resolved file");
+        foreach (string invalid in new[]{"","<scene><child/>","<not_scene/>","<!DOCTYPE scene><scene/>","<scene/>junk"})
+        {
+            File.WriteAllText(variant,invalid);
+            rejection=GameDirectorEntry.StartStandaloneScene(town,close);
+            Check(rejection!=null && rejection.Contains("variant_bad") && closes==0,"malformed, unsafe or incomplete scene rejected before changing UI");
+        }
+        File.WriteAllText(variant,"<scene/>");
+        using (var locked=File.Open(variant,FileMode.Open,FileAccess.ReadWrite,FileShare.None))
+            Check(GameDirectorEntry.StartStandaloneScene(town,close)!=null && closes==0,"unreadable scene leaves picker usable");
+        var verified=GameDirectorSceneFile.Inspect("variant_bad",variant);
+        Check(ReferenceEquals(verified,GameDirectorSceneFile.Inspect("variant_bad",variant,verified)),"second check reuses only a verified unchanged file for this launch");
+        // Bad data after a valid root and many successful reads must not reach native scene initialization.
+        byte[] bad=System.Text.Encoding.UTF8.GetBytes("<scene>"+new string(' ',2096640-7-41801-2)+new string('\n',41801)+"  ")
+            .Concat(Enumerable.Repeat((byte)255,247)).Concat(System.Text.Encoding.UTF8.GetBytes("</scene>")).ToArray();
+        File.WriteAllBytes(variant,bad);
+        bool invalidated=false;
+        try { GameDirectorSceneFile.Inspect("variant_bad",variant,verified); }
+        catch(InvalidOperationException problem) { invalidated=problem.InnerException is XmlException; }
+        Check(invalidated,"modified file invalidates the earlier check even with an intact header");
+        rejection=GameDirectorEntry.StartStandaloneScene(town,close);
+        Check(rejection!=null && rejection.Contains("variant_bad") && rejection.Contains("41802") && closes==0 &&
+            TaleWorlds.MountAndBlade.MBGameManager.Starts==0,"corrupt UTF-8 at byte 2096640 blocks actual wall level file and keeps picker open");
+        var defaultWall=town.Copy();defaultWall.WallLevel=0;
+        Check(GameDirectorEntry.StartStandaloneScene(defaultWall,close)!=null && closes==0,"implicit wall level also checks the actual third variant");
+        File.WriteAllText(variant,"<scene><entity name='已恢复'/></scene>");
+        Check(GameDirectorSceneFile.Inspect("variant_bad",variant).SceneName=="variant_bad","repair succeeds without a cached rejection");
+        File.WriteAllBytes(variant,bad);
+        Check(GameDirectorEntry.StartStandaloneScene(new GameDirectorScenarioOptions { SceneName="scene_a" },close)==null && closes==1,
+            "switching to a valid scene after repeated failures only closes the picker once");
         Check(TaleWorlds.MountAndBlade.MBGameManager.Starts==1 && TaleWorlds.MountAndBlade.MissionState.Opens==0,"official game loader starts before MissionState.OpenNew");
         GameDirectorEntry.StartStandaloneScene("scene_b");
         Check(TaleWorlds.MountAndBlade.MBGameManager.Starts==1,"pending standalone start cannot overlap another loader");
@@ -272,6 +333,14 @@ public static class EntryHarness
         TaleWorlds.MountAndBlade.MBGameManager.Current.OnLoadFinished();
         Check(TaleWorlds.MountAndBlade.MissionState.Opens==1,"loading completion cannot open a second mission");
 
+        var priorMission=TaleWorlds.MountAndBlade.Mission.Current;
+        bool restartRejected=false;
+        try { GameDirectorEntry.QueueStandaloneRestart(priorMission,town); }
+        catch (InvalidOperationException problem) { restartRejected=problem.Message.Contains("variant_bad"); }
+        GameDirectorEntry.ProcessPendingRestart();
+        Check(restartRejected && TaleWorlds.MountAndBlade.MBGameManager.Ends==0 &&
+            ReferenceEquals(priorMission,TaleWorlds.MountAndBlade.Mission.Current) && ReferenceEquals(standalone,TaleWorlds.Core.Game.Current),
+            "a broken wall level never schedules teardown of the live standalone mission");
         int count;
         var merged=Document("<NPCCharacters><NPCCharacter id='existing'/><NPCCharacter id='lord'><face key='x'/></NPCCharacter><!--comment--></NPCCharacters>");
         var filtered=GameDirectorEntryResources.SelectMissing(merged,id=>id=="existing",out count);

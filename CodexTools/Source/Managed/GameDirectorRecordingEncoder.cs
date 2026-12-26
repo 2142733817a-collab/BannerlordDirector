@@ -23,13 +23,19 @@ namespace BannerlordAnimationRender
         private readonly object _sync = new object();
         private readonly StringBuilder _stderr = new StringBuilder();
         private readonly int _frameBytes, _fps;
-        private readonly string _partialPath, _finalPath;
+        private readonly string _executable, _partialPath, _finalPath;
         private readonly bool _inputPng;
         private readonly string _frameDirectory;
         private readonly int _width, _height;
         private readonly int _sourceWidth, _sourceHeight;
         private volatile string _error;
         private volatile bool _complete, _accepting = true, _success;
+        private const int AudioRate = 48000, AudioFrameBytes = 4; // stereo s16le
+        private string _audioPath;
+        private double _audioOffset;
+        private volatile string _audioWarning;
+        private volatile bool _hasAudio;
+        private bool _muxing, _publishing;
         private double _endTime;
         private int _sourceFrames, _encodedFrames, _duplicates, _receivedFrames, _sameBucketSkipped, _queueSkipped, _terminalSkipped, _releasedBuffers;
         private int _lastQueuedBucket = -1;
@@ -50,12 +56,15 @@ namespace BannerlordAnimationRender
         public string EncoderName { get { return "libx264/ultrafast"; } }
         public bool IsComplete { get { return _complete; } }
         public bool Success { get { return _success; } }
+        public bool HasAudio { get { return _hasAudio; } }
+        public string AudioWarning { get { return _audioWarning ?? ""; } }
         public string Error { get { return _error ?? ""; } }
         public string OutputPath { get { return _success ? _finalPath : _partialPath; } }
 
         public GameDirectorRecordingEncoder(string executable, string outputPath, int width, int height, int fps, bool flipVertical = false, bool inputPng = false, string frameDirectory = null, int sourceWidth = 0, int sourceHeight = 0)
         {
             if (string.IsNullOrWhiteSpace(executable) || !File.Exists(executable)) throw new FileNotFoundException("找不到视频编码器。", executable);
+            _executable = Path.GetFullPath(executable);
             if (width < 2 || height < 2 || width % 2 != 0 || height % 2 != 0 || (long)width * height > 8294400 || fps < 1 || fps > 60) throw new ArgumentException("编码分辨率或帧率无效。");
             _finalPath = Path.GetFullPath(outputPath); _partialPath = _finalPath + ".partial.mp4";
             if (!string.Equals(Path.GetExtension(_finalPath), ".mp4", StringComparison.OrdinalIgnoreCase) || File.Exists(_finalPath) || File.Exists(_partialPath)) throw new IOException("视频目标须为尚不存在的 MP4 文件。");
@@ -89,7 +98,7 @@ namespace BannerlordAnimationRender
                 .Append("setsar=1");
             args.Append("-vf ").Append(Quote(filter.ToString())).Append(" -c:v libx264 -preset ultrafast -crf 18 -threads 2 -pix_fmt yuv420p -color_range tv -colorspace bt709 -color_trc bt709 -color_primaries bt709 -movflags +faststart -f mp4 ").Append(Quote(_partialPath));
             _process = new Process { StartInfo = new ProcessStartInfo {
-                FileName = Path.GetFullPath(executable), Arguments = args.ToString(), UseShellExecute = false,
+                FileName = _executable, Arguments = args.ToString(), UseShellExecute = false,
                 RedirectStandardInput = true, RedirectStandardError = true, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden
             } };
             _process.ErrorDataReceived += (sender, e) => { if (e.Data == null) return; lock (_sync) { if (_stderr.Length < 8192) _stderr.AppendLine(e.Data); } };
@@ -159,6 +168,18 @@ namespace BannerlordAnimationRender
 
         public void Complete(double duration)
         {
+            EndFrames(duration, null, 0);
+        }
+
+        // The capture helper must have closed the PCM file. Keep it owned by
+        // the caller until IsComplete, including on cancellation or fallback.
+        public void CompleteWithAudio(double duration, string pcmPath, double firstTimestamp)
+        {
+            EndFrames(duration, pcmPath ?? "", firstTimestamp);
+        }
+
+        private void EndFrames(double duration, string pcmPath, double firstTimestamp)
+        {
             if (!GameDirectorCameraDefinition.Range(duration, 0, 86410)) throw new ArgumentException("视频时长无效。");
             lock (_sync)
             {
@@ -168,6 +189,7 @@ namespace BannerlordAnimationRender
                 // Final CFR filling is fresh work, not a pipe stalled since its
                 // last changed pixel. Reset the timeout before publishing draining.
                 Interlocked.Exchange(ref _lastProgress, Stopwatch.GetTimestamp());
+                _audioPath = pcmPath; _audioOffset = firstTimestamp;
                 _endTime = duration; _accepting = false; _frames.CompleteAdding();
             }
         }
@@ -180,7 +202,12 @@ namespace BannerlordAnimationRender
 
         private void Fail(string reason)
         {
-            lock (_sync) { if (_error == null) _error = reason; if (_accepting) { _accepting = false; _frames.CompleteAdding(); } }
+            lock (_sync)
+            {
+                if (_publishing || _success) return;
+                if (_error == null) _error = reason;
+                if (_accepting) { _accepting = false; _frames.CompleteAdding(); }
+            }
         }
 
         private void Encode()
@@ -228,7 +255,7 @@ namespace BannerlordAnimationRender
                 _process.WaitForExit(); // drain asynchronous stderr after exit
                 if (_process.ExitCode != 0) { string details; lock (_sync) details = _stderr.ToString(); throw new IOException("FFmpeg 编码失败（" + _process.ExitCode + "）：" + details); }
                 if (_sourceFrames == 0 || !File.Exists(_partialPath) || new FileInfo(_partialPath).Length <= 32) throw new IOException("没有捕获到有效画面，未生成视频。");
-                if (_error == null) { PromoteCompletedOutput(); _success = true; }
+                if (_error == null) PublishRecording();
             }
             catch (Exception ex) { Fail(ex.Message); KillOwnedProcess(); }
             finally
@@ -254,14 +281,157 @@ namespace BannerlordAnimationRender
             pipe.Write(pixels, 0, pixels.Length); Interlocked.Increment(ref _encodedFrames);
             Interlocked.Exchange(ref _lastProgress, Stopwatch.GetTimestamp());
         }
-        private void PromoteCompletedOutput()
+        private void PublishRecording()
         {
-            // A just-closed MP4 may briefly be held by a Windows indexer/AV reader.
-            // Retry only sharing/lock violations, on this worker, without replacing
-            // an existing destination or masking permissions/disk errors.
+            if (_audioPath != null)
+            {
+                // Preserve the completed H.264 file throughout the optional
+                // second pass. Failure to add audio must not lose the take.
+                lock (_sync) { if (_error != null) return; _muxing = true; }
+                string muxPath = null;
+                try
+                {
+                    MuxGameAudio(out muxPath);
+                    PromoteCompletedOutput(muxPath, true);
+                    if (_success) { muxPath = null; DeleteTemporary(_partialPath); }
+                    return;
+                }
+                catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is TimeoutException ||
+                    ex is UnauthorizedAccessException || ex is ArgumentException || ex is NotSupportedException ||
+                    ex is System.ComponentModel.Win32Exception || ex is InvalidOperationException || ex is OperationCanceledException)
+                {
+                    if (_error != null) return;
+                    _audioWarning = (ex is InvalidDataException || ex is TimeoutException ? ex.Message : "无法合入游戏声音。") + "已保留无声画面。";
+                }
+                finally { if (muxPath != null) DeleteTemporary(muxPath); }
+            }
+            PromoteCompletedOutput(_partialPath, false);
+        }
+
+        private void MuxGameAudio(out string muxPath)
+        {
+            muxPath = null;
+            if (string.IsNullOrWhiteSpace(_audioPath) || !Path.IsPathRooted(_audioPath) ||
+                !GameDirectorCameraDefinition.Range(_audioOffset, 0, 86410))
+                throw new InvalidDataException("本次没有可用的游戏声音。");
+            string input = Path.GetFullPath(_audioPath);
+            if (input.StartsWith(@"\\", StringComparison.Ordinal) || input.IndexOf(':', 2) >= 0 || !File.Exists(input) ||
+                (File.GetAttributes(input) & FileAttributes.ReparsePoint) != 0)
+                throw new InvalidDataException("游戏声音文件不可用。");
+            long start = (long)Math.Round(_audioOffset * AudioRate, MidpointRounding.AwayFromZero);
+            long count = (long)Math.Round(_endTime * AudioRate, MidpointRounding.AwayFromZero);
+            // Keep the same bytes read-only between inspection and encoding.
+            using (var pcm = RetrySharing(() => new FileStream(input, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan)))
+            {
+                if (pcm.Length % AudioFrameBytes != 0 || pcm.Length <= start * AudioFrameBytes || count == 0)
+                    throw new InvalidDataException("游戏声音不完整或与画面没有重叠。");
+                pcm.Position = start * AudioFrameBytes;
+                if (!HasSignal(pcm, Math.Min(count * AudioFrameBytes, pcm.Length - pcm.Position)))
+                    throw new InvalidDataException("录制时段内没有检测到游戏声音。");
+                // BARC timestamps start at the helper's epoch. Frames before
+                // the first accepted WGC frame (including warm-up) are omitted.
+                string filter = string.Format(CultureInfo.InvariantCulture,
+                    "atrim=start_sample={0}:end_sample={1},asetpts=PTS-STARTPTS,apad=whole_len={2},atrim=end_sample={2}",
+                    start, start + count, count);
+                // Stay below MAX_PATH even for a 225-character camera folder.
+                string candidate = Path.Combine(Path.GetDirectoryName(_finalPath), "a" + Guid.NewGuid().ToString("N").Substring(0, 20) + ".partial.mp4");
+                if (File.Exists(candidate) || Directory.Exists(candidate)) throw new IOException("合成文件名冲突。");
+                string args = "-hide_banner -loglevel error -nostdin -n -xerror -abort_on empty_output+empty_output_stream" +
+                    " -nostats -progress pipe:2 -filter_threads 1 -i " + Quote(_partialPath) +
+                    " -f s16le -ar 48000 -ac 2 -i " + Quote(input) +
+                    " -map 0:v:0 -map 1:a:0 -c:v copy -af " + Quote(filter) +
+                    " -c:a aac -b:a 192k -threads:a 1 -movflags +faststart -f mp4 " + Quote(candidate);
+                muxPath = candidate;
+                RunAudioMux(args);
+                if (!File.Exists(muxPath) || new FileInfo(muxPath).Length <= 32)
+                    throw new InvalidDataException("合成文件不完整。");
+            }
+        }
+
+        private bool HasSignal(Stream pcm, long bytes)
+        {
+            var buffer = new byte[65536];
+            while (bytes > 0)
+            {
+                if (_error != null) throw new OperationCanceledException();
+                int read = pcm.Read(buffer, 0, (int)Math.Min(bytes, buffer.Length));
+                if (read == 0) throw new EndOfStreamException();
+                for (int i = 0; i < read; ++i) if (buffer[i] != 0) return true;
+                bytes -= read;
+            }
+            return false;
+        }
+
+        private void RunAudioMux(string args)
+        {
+            if (_error != null) throw new OperationCanceledException();
+            using (var mux = new Process { StartInfo = new ProcessStartInfo {
+                FileName = _executable, Arguments = args, UseShellExecute = false,
+                RedirectStandardError = true, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden
+            } })
+            {
+                long lastChange = Stopwatch.GetTimestamp(), position = -1;
+                mux.ErrorDataReceived += (sender, e) =>
+                {
+                    const string key = "out_time_us=";
+                    long value;
+                    if (e.Data != null && e.Data.StartsWith(key, StringComparison.Ordinal) &&
+                        long.TryParse(e.Data.Substring(key.Length), NumberStyles.Integer, CultureInfo.InvariantCulture, out value) && value > position)
+                    {
+                        position = value;
+                        Interlocked.Exchange(ref lastChange, Stopwatch.GetTimestamp());
+                    }
+                };
+                if (!mux.Start()) throw new IOException("无法启动音频编码器。");
+                try
+                {
+                    mux.BeginErrorReadLine();
+                    while (!mux.WaitForExit(100))
+                    {
+                        if (_error != null) throw new OperationCanceledException();
+                        if (Stopwatch.GetTimestamp() - Interlocked.Read(ref lastChange) > 30L * Stopwatch.Frequency)
+                            throw new TimeoutException("游戏声音合成超时。");
+                    }
+                    mux.WaitForExit();
+                    if (mux.ExitCode != 0) throw new InvalidDataException("游戏声音合成失败（" + mux.ExitCode + "）。");
+                }
+                finally
+                {
+                    if (!mux.HasExited) { mux.Kill(); mux.WaitForExit(1000); }
+                }
+            }
+        }
+
+        private void PromoteCompletedOutput(string source, bool hasAudio)
+        {
+            RetrySharing(() =>
+            {
+                lock (_sync)
+                {
+                    if (_error != null) return false;
+                    _publishing = true;
+                }
+                try
+                {
+                    File.Move(source, _finalPath);
+                    _hasAudio = hasAudio; _success = true; return true;
+                }
+                finally { lock (_sync) _publishing = false; }
+            });
+        }
+        private static void DeleteTemporary(string path)
+        {
+            try { RetrySharing(() => { File.Delete(path); return true; }); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+        private static T RetrySharing<T>(Func<T> operation)
+        {
+            // Indexers can briefly hold a closed MP4 or PCM file. Retry only
+            // sharing/lock violations on this worker, never replace a file.
             for (int attempt = 0; ; attempt++)
             {
-                try { File.Move(_partialPath, _finalPath); return; }
+                try { return operation(); }
                 catch (IOException ex)
                 {
                     int code = ex.HResult & 0xffff;
@@ -276,7 +446,8 @@ namespace BannerlordAnimationRender
             // idle timestamp read just before Complete can cancel fresh draining.
             lock (_sync)
             {
-                if (_complete || _error != null) return;
+                // The AAC pass monitors FFmpeg output timestamps separately.
+                if (_complete || _error != null || _muxing || _success) return;
                 double stalled = (Stopwatch.GetTimestamp() - Interlocked.Read(ref _lastProgress)) / (double)Stopwatch.Frequency;
                 try { if ((_frames.Count > 0 || !_accepting) && stalled > 30) Cancel("视频编码器 30 秒没有进展，已停止此镜头。"); }
                 catch (ObjectDisposedException) { /* Worker completed between the check and queue access. */ }

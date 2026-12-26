@@ -2,7 +2,7 @@
 $ErrorActionPreference = 'Stop'
 $toolsRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $build = Join-Path $toolsRoot 'Build\GizmoTransactionTests'
-if ([string]::IsNullOrWhiteSpace($ReportDirectory)) { $ReportDirectory = Join-Path $toolsRoot 'Reports\EditorGizmo-v0.8.12' }
+if ([string]::IsNullOrWhiteSpace($ReportDirectory)) { $ReportDirectory = Join-Path $toolsRoot 'Reports\EditorGizmo-v0.9.4' }
 [IO.Directory]::CreateDirectory($build) | Out-Null
 [IO.Directory]::CreateDirectory($ReportDirectory) | Out-Null
 $sources = @((Join-Path $toolsRoot 'Source\Managed\GameDirectorEditHistory.cs'), (Join-Path $toolsRoot 'Source\Managed\GameDirectorGizmoTransaction.cs'), (Join-Path $toolsRoot 'Source\Managed\GameDirectorAuthoredPositionPolicy.cs'), (Join-Path $toolsRoot 'Source\Managed\GameDirectorRuntime.Data.cs'), (Join-Path $toolsRoot 'Source\Managed\EditorRoutePlan.cs'), (Join-Path $toolsRoot 'Source\Managed\EditorResourceCatalog.cs'), (Join-Path $PSScriptRoot 'GizmoTransactionHarness.cs'))

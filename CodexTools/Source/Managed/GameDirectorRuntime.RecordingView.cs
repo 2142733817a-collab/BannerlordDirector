@@ -30,7 +30,7 @@ namespace BannerlordAnimationRender
             // Never activate a delayed/proximity trigger while another screen owns
             // focus. Only drain an already stopped helper and finish its encoder.
             _studioClock.Stop(); _cameraBank.StopAll(); _cameraBank.RenderTick(); _cameraBank.Tick(0);
-            if (!RecordingPresentationActive) RestoreRecordingCamera();
+            if (!RecordingPresentationActive) { FinishFilm(); RestoreRecordingCamera(); }
         }
         private bool TryApplyRecordingCamera()
         {
@@ -43,6 +43,11 @@ namespace BannerlordAnimationRender
                 EndStudioCameraPreview();
                 _recordEditorSnapshot = Camera.CreateCamera();
                 _recordEditorSnapshot.FillParametersFrom(_ownCamera); _recordEditorFrame = _ownCamera.Frame;
+            }
+            if (_filmCamera != null && _cameraBank.ActiveFilm)
+            {
+                ApplyFilmCamera(_filmCamera, _cameraBank.FilmTime, Screen.AspectRatio);
+                return true;
             }
             var definition = _cameraBank.ActiveDefinition;
             float screenAspect = Screen.AspectRatio;

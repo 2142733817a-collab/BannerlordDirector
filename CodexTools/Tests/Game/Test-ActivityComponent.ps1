@@ -6,7 +6,7 @@
 $ErrorActionPreference = 'Stop'
 $toolsRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $build = Join-Path $toolsRoot 'Build\ActivityComponent'
-if (!$ReportDirectory) { $ReportDirectory = Join-Path $toolsRoot 'Reports\CrashReview-v0.8.1-20261011' }
+if (!$ReportDirectory) { $ReportDirectory = Join-Path $toolsRoot 'Reports\ActivityComponent' }
 [IO.Directory]::CreateDirectory($build) | Out-Null
 [IO.Directory]::CreateDirectory($ReportDirectory) | Out-Null
 $source = Join-Path $toolsRoot 'Source\Managed\GameDirectorActivityComponent.cs'
@@ -14,7 +14,7 @@ $fixture = Join-Path $PSScriptRoot 'ActivityComponentHarness.cs'
 $dotnet = (Get-Command dotnet -ErrorAction Stop).Source
 $sdk = (& $dotnet --version).Trim()
 $compiler = Join-Path (Split-Path $dotnet) ('sdk\' + $sdk + '\Roslyn\bincore\csc.dll')
-$framework = 'C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.7.2'
+$framework = if ($env:FrameworkPathOverride) { $env:FrameworkPathOverride } else { 'C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.7.2' }
 $exe = Join-Path $build 'ActivityComponentHarness.exe'
 $compile = @($compiler, '/nologo', '/noconfig', '/nostdlib+', '/target:exe', '/platform:x64', '/langversion:7.3', '/warnaserror+', ('/out:' + $exe))
 foreach ($name in @('mscorlib.dll','System.dll','System.Core.dll')) { $compile += '/reference:' + (Join-Path $framework $name) }

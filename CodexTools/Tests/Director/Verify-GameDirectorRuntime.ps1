@@ -89,7 +89,22 @@ try {
     Check (Calls (Method 'LoadPlan') 'ValidateSpawnPosition') 'all saved positions prevalidated before staging restored actors'
     Check ((OffsetCalling (Method 'LoadPlan') 'ValidateSpawnPosition')[0] -lt (OffsetCalling (Method 'LoadPlan') 'SpawnActor')[0]) 'invalid saved positions cannot reach actor creation'
     Check (Calls (Method 'PlanPath') 'Path::GetFullPath') 'plan paths canonicalized inside owned directory'
-    Check (Calls (Method 'PlaySound') 'SoundEvent::GetEventIdFromString') 'audio metadata checked against loaded sound registry'
+    foreach ($entry in @('PlaySound', 'PlayFilmSound')) {
+        Check (Calls (Method $entry) 'GameDirectorRuntime::StartNativeSound') ($entry + ' uses the shared game event validator')
+    }
+    $nativeSound = Method 'StartNativeSound'
+    Check (FieldOperands $nativeSound 'GameDirectorRuntime::_soundNames') 'audio metadata must come from the active modules'
+    Check (Calls $nativeSound 'SoundEvent::GetEventIdFromString') 'audio metadata checked against loaded sound registry'
+    Check (Calls $nativeSound 'SoundEvent::GetTotalEventCount') 'audio event id is range checked'
+    Check ((OffsetCalling $nativeSound 'SoundEvent::GetEventIdFromString')[0] -lt (OffsetCalling $nativeSound 'SoundEvent::CreateEvent')[0]) 'native audio validation precedes event creation'
+    Check (Calls (Method 'RenderStudio') 'GameDirectorRuntime::AdvanceFilm') 'film advances from the active studio presentation tick'
+    Check (Calls (Method 'RecordFilm') 'GameDirectorScenarioLogic::get_FilmReady') 'film capture requires completed staging'
+    Check (Calls (Method 'RecordFilm') 'GameDirectorCameraBank::StartFilm') 'one film session covers all cuts'
+    Check (Calls (Method 'TryApplyRecordingCamera') 'GameDirectorRuntime::ApplyFilmCamera') 'live capture samples the film camera'
+    Check (Calls (Method 'AdvanceFilm') 'GameDirectorCameraBank::get_FilmCapturing') 'warmup does not advance the story clock'
+    Check (Calls (Method 'AdvanceFilm') 'GameDirectorScenarioLogic::BeginFilmBattle') 'film starts the staged teams'
+    Check (Calls (Method 'FinishFilm') 'GameDirectorRuntime::StopFilmSound') 'film cleanup stops owned ambience'
+    Check (Calls (Method 'FinishFilm') 'GameDirectorScenarioLogic::StopBattle') 'film cleanup stops directed teams'
     Check (-not [bool]($runtimeCalls -match 'SoundEvent::SetParameter|SoundEvent::Release')) 'audio exposes no fake volume parameter or release of invalidated ID'
     Check (Calls (Method 'TryBattlePlacement') 'GameDirectorScenarioLogic::SetDeploymentPlan') 'one ground click stores deployment draft without requiring the opposite side'
     Check (-not (Calls (Method 'TryBattlePlacement') 'GameDirectorScenarioLogic::ConfigureBattle')) 'ground placement does not silently destroy and respawn existing battle troops'

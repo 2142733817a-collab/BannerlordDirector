@@ -1,6 +1,6 @@
 ﻿param(
     [string]$ManagedAssembly = (Join-Path $PSScriptRoot '..\..\Build\GameManaged\BannerlordAnimationRender.dll'),
-    [string]$ReportDirectory = (Join-Path $PSScriptRoot '..\..\Reports\EditorGizmo-v0.8.12')
+    [string]$ReportDirectory = (Join-Path $PSScriptRoot '..\..\Reports\EditorGizmo-v0.9.4')
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -Path (Join-Path $(if ([string]::IsNullOrWhiteSpace($env:NUGET_PACKAGES)) { Join-Path $env:USERPROFILE '.nuget\packages' } else { $env:NUGET_PACKAGES }) 'mono.cecil\0.11.6\lib\net40\Mono.Cecil.dll')

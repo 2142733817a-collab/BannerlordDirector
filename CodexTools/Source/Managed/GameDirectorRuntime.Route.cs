@@ -18,7 +18,7 @@ namespace BannerlordAnimationRender
             internal Vec3 Start;
             internal int Step, AppliedStep = -1;
             internal float Elapsed, Speed;
-            internal bool TargetIssued;
+            internal bool TargetIssued, OwnsAction;
             internal int PathVersion;
             internal float Length, NavPercent, NavTargetPercent;
             internal bool NavStarted;
@@ -57,15 +57,48 @@ namespace BannerlordAnimationRender
             Route route = PrepareRoute(command, actor.Agent.Position);
             foreach (DirectorRouteStep step in route.Steps) if (!string.IsNullOrEmpty(step.Animation) && step.Animation != "__pose__") RequireAction(actor, step.Animation);
             ReleaseActorPositionHold(actor); _editHistory.Clear();
-            StopRoute(actor); if (!actor.Owned && string.IsNullOrEmpty(actor.ActionId)) actor.OriginalController = actor.Agent.Controller; actor.Route = route; ResumeControl(); ScenarioLogic.SetAgentDirected(actor.Agent, true);
-            actor.Agent.Controller = route.Mode == "nav" ? AgentControllerType.AI : AgentControllerType.None;
-            actor.Agent.SetMaximumSpeedLimit(route.Speed, true);
+            StopRoute(actor);
+            if (string.IsNullOrEmpty(actor.ActionId)) CaptureBorrowedControl(actor);
+            ScenarioLogic.SetAgentDirected(actor.Agent, true);
+            actor.Route = route;
+            try
+            {
+                ResumeControl();
+                actor.Agent.Controller = route.Mode == "nav" ? AgentControllerType.AI : AgentControllerType.None;
+                actor.Agent.SetMaximumSpeedLimit(route.Speed, true);
+            }
+            catch { StopRoute(actor); throw; }
             _status = route.Mode == "nav" ? "正在导航行走；片段时间为等待／超时，实际到达受导航影响。" : "正在按时序推进精确轨迹。";
         }
         private void StopRoute(Actor actor)
         {
-            bool directed = actor.Route != null; actor.Route = null;
-            if (directed && actor.Agent.IsActive()) { actor.Agent.DisableScriptedMovement(); actor.Agent.Controller = actor.Owned || !string.IsNullOrEmpty(actor.ActionId) ? AgentControllerType.None : actor.OriginalController; actor.Agent.SetMaximumSpeedLimit(-1, false); ScenarioLogic.SetAgentDirected(actor.Agent, !string.IsNullOrEmpty(actor.ActionId)); }
+            if (actor.Route == null) return;
+            try
+            {
+                // Stopping a route also ends its last looping step. A separate
+                // action manually started during the route retains its claim.
+                if (actor.Route.OwnsAction) StopAction(actor);
+            }
+            finally
+            {
+                actor.Route = null;
+                bool controllable = GameDirectorNpcControl.CanDirect(_mission, actor.Agent);
+                bool keepAction = controllable && !string.IsNullOrEmpty(actor.ActionId);
+                try
+                {
+                    if (controllable)
+                    {
+                        actor.Agent.DisableScriptedMovement();
+                        if (!actor.Owned && !keepAction) RestoreBorrowedControl(actor, actor.OriginalController);
+                        else
+                        {
+                            actor.Agent.Controller = AgentControllerType.None;
+                            actor.Agent.SetMaximumSpeedLimit(-1, false);
+                        }
+                    }
+                }
+                finally { if (!keepAction) ScenarioLogic.SetAgentDirected(actor.Agent, false); }
+            }
         }
         private Vec3 RoutePosition(Route route, float percent)
         {
@@ -91,6 +124,12 @@ namespace BannerlordAnimationRender
         private void AdvanceActor(Actor actor, float dt)
         {
             Route route = actor.Route;
+            if ((route != null || !string.IsNullOrEmpty(actor.ActionId)) && !GameDirectorNpcControl.CanDirect(_mission, actor.Agent))
+            {
+                StopRoute(actor);
+                StopAction(actor);
+                return;
+            }
             if (route != null)
             {
                 int index = route.Mode == "exact" ? route.Clock.Sample.StepIndex : route.Step;
@@ -98,7 +137,8 @@ namespace BannerlordAnimationRender
                 {
                     route.AppliedStep = index;
                     DirectorRouteStep step = route.Steps[index];
-                    if (!string.IsNullOrEmpty(step.Animation) && step.Animation != "__pose__") PlayAction(actor, step.Animation, 1, step.Loop);
+                    if (!string.IsNullOrEmpty(step.Animation) && step.Animation != "__pose__") PlayAction(actor, step.Animation, 1, step.Loop, true);
+                    else if (route.OwnsAction) StopAction(actor);
                 }
                 if (route.Mode == "exact")
                 {
@@ -144,7 +184,7 @@ namespace BannerlordAnimationRender
             if (actor.LoopAction && actor.ActionDuration > .01f && !string.IsNullOrEmpty(actor.ActionId))
             {
                 actor.ActionElapsed += dt * actor.ActionSpeed;
-                if (actor.ActionElapsed >= actor.ActionDuration) { actor.ActionElapsed %= actor.ActionDuration; PlayAction(actor, actor.ActionId, actor.ActionSpeed, true); }
+                if (actor.ActionElapsed >= actor.ActionDuration) { actor.ActionElapsed %= actor.ActionDuration; PlayAction(actor, actor.ActionId, actor.ActionSpeed, true, actor.Route?.OwnsAction == true); }
             }
             else if (!actor.LoopAction && actor.ActionDuration > .01f && !string.IsNullOrEmpty(actor.ActionId))
             {

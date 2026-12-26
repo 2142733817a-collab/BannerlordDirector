@@ -16,28 +16,54 @@ namespace BannerlordAnimationRender
         public static bool IsFinitePoint(float[] point)
         { return point != null && point.Length == 3 && IsFinite(point[0]) && IsFinite(point[1]) && IsFinite(point[2]); }
 
-        // scalar is the signed coordinate on pivot + scalar * axis (XYZ=012).
-        // Store the scalar at mouse-down; apply current - stored to the original
-        // actor coordinate. Setting the actor directly to scalar would jump.
+        // Actor heading is atan2(y, x). Local Y points forward, X to the
+        // actor's right. The drawing and drag math share this same basis.
+        public static float[] TranslationAxis(int axis, bool local, float yaw)
+        {
+            if (axis < 0 || axis > 2 || !IsFinite(yaw)) return null;
+            if (!local || axis == 2) { var basis = new float[3]; basis[axis] = 1; return basis; }
+            double angle = yaw * Math.PI / 180;
+            float x = (float)Math.Cos(angle), y = (float)Math.Sin(angle);
+            return axis == 0 ? new[] { y, -x, 0f } : new[] { x, y, 0f };
+        }
+
         public static bool TryAxisParameter(float[] rayOrigin, float[] rayDirection, float[] pivot, int axis, out float scalar)
         {
+            return TryAxisParameter(rayOrigin, rayDirection, pivot, TranslationAxis(axis, false, 0), out scalar);
+        }
+
+        public static bool TryAxisParameter(float[] rayOrigin, float[] rayDirection, float[] pivot, float[] axis, out float scalar)
+        {
             scalar = 0;
-            if (!IsFinitePoint(rayOrigin) || !IsFinitePoint(pivot) || axis < 0 || axis > 2) return false;
-            double x, y, z;
-            if (!TryDirection(rayDirection, out x, out y, out z)) return false;
+            if (!IsFinitePoint(rayOrigin) || !IsFinitePoint(pivot)) return false;
+            double x, y, z, ax, ay, az;
+            if (!TryDirection(rayDirection, out x, out y, out z) || !TryDirection(axis, out ax, out ay, out az)) return false;
             double wx = (double)rayOrigin[0] - pivot[0], wy = (double)rayOrigin[1] - pivot[1], wz = (double)rayOrigin[2] - pivot[2];
-            double axialDirection, axialOrigin, perpendicularSquared, perpendicularDot;
-            if (axis == 0) { axialDirection = x; axialOrigin = wx; perpendicularSquared = y * y + z * z; perpendicularDot = y * wy + z * wz; }
-            else if (axis == 1) { axialDirection = y; axialOrigin = wy; perpendicularSquared = x * x + z * z; perpendicularDot = x * wx + z * wz; }
-            else { axialDirection = z; axialOrigin = wz; perpendicularSquared = x * x + y * y; perpendicularDot = x * wx + y * wy; }
+            double axialDirection = ax * x + ay * y + az * z;
+            double axialOrigin = ax * wx + ay * wy + az * wz;
+            // Nearest point on the ray to the chosen line. Subtract the
+            // projection before squaring to keep near-parallel drags stable.
+            x -= ax * axialDirection; y -= ay * axialDirection; z -= az * axialDirection;
+            double perpendicularSquared = x * x + y * y + z * z;
             if (perpendicularSquared <= AxisParallelSinSquared) return false;
-            // Closest points of the infinite axis and the forward mouse ray.
-            // This form avoids cancellation in 1 - axialDirection^2.
-            double rayDistance = -perpendicularDot / perpendicularSquared;
+            double rayDistance = -(x * wx + y * wy + z * wz) / perpendicularSquared;
             if (rayDistance < 0 || double.IsNaN(rayDistance) || double.IsInfinity(rayDistance)) return false;
             double parameter = axialOrigin + axialDirection * rayDistance;
-            if (double.IsNaN(parameter) || double.IsInfinity(parameter) || parameter > float.MaxValue || parameter < -float.MaxValue) return false;
+            if (double.IsNaN(parameter) || double.IsInfinity(parameter) || Math.Abs(parameter) > float.MaxValue) return false;
             scalar = (float)parameter; return true;
+        }
+
+        public static bool TryHorizontalPoint(float[] origin, float[] direction, float height, out float[] point)
+        {
+            point = null;
+            double x, y, z;
+            if (!IsFinitePoint(origin) || !IsFinite(height) || !TryDirection(direction, out x, out y, out z) ||
+                Math.Abs(z) <= RingParallelCosine) return false;
+            double distance = ((double)height - origin[2]) / z;
+            if (distance < 0) return false;
+            var result = new[] { (float)(origin[0] + x * distance), (float)(origin[1] + y * distance), height };
+            if (!IsFinitePoint(result)) return false;
+            point = result; return true;
         }
 
         // Intersect the forward mouse ray with the horizontal yaw-ring plane

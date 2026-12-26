@@ -26,6 +26,11 @@ public static class WindowCaptureReceiverHarness
         _helper = args[0];
         try
         {
+            Assert(GameDirectorWindowCapture.ReadAudioCommit("BARA complete frames=48000 bytes=192000 packets=100")==192000,
+                "only full stereo PCM commit accepted");
+            foreach (string bad in new[] { null, "BARA ready", "BARA complete frames=0 bytes=0", "BARA complete frames=1 bytes=8",
+                "BARA complete frames=-1 bytes=-4", "BARA complete frames=9223372036854775807 bytes=4", "BARA failed" })
+                Assert(GameDirectorWindowCapture.ReadAudioCommit(bad)==0,"invalid helper audio commit rejected");
             using (var capture = Capture(1))
             {
                 Until(() => capture.ReceivedFrames == 1, "partial frame read");
@@ -47,6 +52,32 @@ public static class WindowCaptureReceiverHarness
                 Until(() => capture.IsComplete, "initialization failure");
                 Assert(capture.Error.Contains("Synthetic HDR rejection"), "initialization stderr survives missing header");
             }
+            using (var capture = Capture(20))
+            {
+                Until(() => capture.IsComplete, "v0.9.2 PID error");
+                Assert(!capture.IsReady && capture.ReceivedFrames == 0, "no invented frame on host rejection");
+                Assert(capture.Error.Contains("未识别") && !capture.Error.Contains("不完整") && !capture.Error.Contains("BARC"),
+                    "game host error replaces misleading truncated-stream notice");
+                Assert(capture.Diagnostics.Contains("target PID is not a Bannerlord game process"), "original native error retained");
+            }
+            using (var capture = Capture(21))
+            {
+                Until(() => capture.IsComplete, "unloaded launcher");
+                Assert(capture.Error.Contains("启动器尚未载入游戏引擎"), "bare launcher is rejected with specific message");
+            }
+            using (var capture = Capture(22))
+            {
+                Until(() => capture.ReceivedFrames == 1, "launcher game first frame");
+                capture.Stop(); Until(() => capture.IsComplete, "launcher game stop");
+                Assert(capture.Error.Length == 0 && capture.IsReady && capture.Diagnostics.Contains("host=launcher-engine"),
+                    "launcher diagnostic does not pollute the binary stream");
+            }
+            Assert(GameDirectorWindowCapture.CaptureFailure("short", "BARC host=launcher-engine pid=1\r\nBARC error: target game window is minimized\r\nBARC stats written=0").Contains("前台"),
+                "native error is extracted between diagnostic lines");
+            Assert(GameDirectorWindowCapture.CaptureFailure("short", "BARC host=direct pid=1") == "short",
+                "a successful identity check cannot hide a later protocol failure");
+            Assert(GameDirectorWindowCapture.CaptureFailure("short", "BARC error: unexpected test").Contains("unexpected test"),
+                "unknown errors still have a readable reason");
             using (var capture = Capture(9))
             {
                 Until(() => capture.ReceivedFrames == 100, "rapid frames");

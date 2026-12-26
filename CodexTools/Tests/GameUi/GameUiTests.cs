@@ -6,6 +6,7 @@ using System.Linq;
 using System.Reflection;
 using System.Xml.Linq;
 using BannerlordAnimationRender;
+using TaleWorlds.InputSystem;
 
 internal static class GameUiTests
 {
@@ -210,19 +211,19 @@ internal static class GameUiTests
         foreach (string brushName in doc.Descendants().Attributes("Brush").Select(a => a.Value).Distinct(StringComparer.Ordinal))
             foreach (XElement brush in BrushChain(brushName, brushes))
             {
-                foreach (XAttribute sprite in brush.DescendantsAndSelf().Attributes("Sprite")) usedSprites.Add(sprite.Value);
+                foreach (XAttribute sprite in brush.DescendantsAndSelf().Attributes().Where(a => a.Name == "Sprite" || a.Name == "OverlaySprite")) usedSprites.Add(sprite.Value);
                 foreach (XAttribute font in brush.DescendantsAndSelf().Attributes("Font")) fonts.Add(font.Value);
             }
         foreach (string brushName in doc.Descendants("ButtonWidget").Attributes("Brush").Select(a => a.Value).Distinct(StringComparer.Ordinal))
         {
-            Check(new[] { "Popup.Cancel.Button.NineGrid", "Popup.Done.Button.NineGrid", "OrderOfBattle.Hero.Card", "ButtonSimpleBrush" }.Contains(brushName), "bounded original native button brush " + brushName);
+            Check(new[] { "Popup.Cancel.Button.NineGrid", "Popup.Done.Button.NineGrid", "OrderOfBattle.Hero.Card", "FaceGen.Generic.Button", "Popup.SelectionElement.Tuple" }.Contains(brushName), "bounded original native button brush " + brushName);
             foreach (XElement brush in BrushChain(brushName, brushes))
             {
                 Check(brush.DescendantsAndSelf().Attributes().Where(a => a.Name.LocalName.StartsWith("Extend", StringComparison.Ordinal))
                     .All(a => float.Parse(a.Value, CultureInfo.InvariantCulture) == 0), "button layers and inherited states never extend beyond their logical cell " + (string)brush.Attribute("Name"));
-                if (brushName == "ButtonSimpleBrush")
-                    Check(new[] { "Default", "Hovered", "Pressed", "Disabled" }.All(state => brush.Descendants("Style").Any(n => (string)n.Attribute("Name") == state)),
-                        "original editor-style simple button defines default, hover, press and disabled states");
+                if (brushName == "FaceGen.Generic.Button" || brushName == "OrderOfBattle.Hero.Card" || brushName == "Popup.SelectionElement.Tuple")
+                    Check(new[] { "Default", "Hovered", "Pressed", "Disabled", "Selected" }.All(state => brush.Descendants("Style").Any(n => (string)n.Attribute("Name") == state)),
+                        "original button defines hover, press, selected and disabled states");
             }
         }
         foreach (string spriteName in usedSprites)
@@ -331,25 +332,32 @@ internal static class GameUiTests
         Check(!missionView.Contains("BlocksSceneInput(_layer.UIContext.EventManager.Root"),"full-screen engine event host is excluded from scene hit testing");
         Check(!missionView.Contains("_runtime.Tick("),"view never advances mission logic");
         var sceneGate = System.Text.RegularExpressions.Regex.Matches(missionView, @"if\s*\(([^)]*scenePointerHandled[^)]*)\)\s*\{")
-            .Cast<System.Text.RegularExpressions.Match>().Single(m => m.Groups[1].Value.Contains("inputFree"));
+            .Cast<System.Text.RegularExpressions.Match>().Single(m => m.Groups[1].Value.Contains("inputFree") && m.Groups[1].Value.Contains("leftPressed"));
         string[] sceneGuards = System.Text.RegularExpressions.Regex.Split(sceneGate.Groups[1].Value.Trim(), @"\s*&&\s*");
         int uiTickAt = missionView.IndexOf("_vm.Tick(dt);", StringComparison.Ordinal);
         int consumeAt = missionView.IndexOf("bool scenePointerHandled = _vm.ConsumeScenePointerHandled();", StringComparison.Ordinal);
         int gizmoAt = missionView.IndexOf("bool gizmoConsumed = HandleGizmoInput(", StringComparison.Ordinal);
         int groundClickAt = missionView.IndexOf("_runtime.TryGroundClick(MissionScreen, mouse)", StringComparison.Ordinal);
         Check(uiTickAt >= 0 && consumeAt > uiTickAt && gizmoAt > consumeAt && sceneGate.Index > gizmoAt && groundClickAt > sceneGate.Index
-            && new[] { "leftPressed", "inputFree", "insideScene", "!rightDown", "!scenePointerHandled", "!gizmoConsumed", "!GizmoInputCaptured" }.All(sceneGuards.Contains)
+            && new[] { "leftPressed", "inputFree", "insideScene", "!rightDown", "!middleDown", "!alt", "!scenePointerHandled", "!gizmoConsumed", "!GizmoInputCaptured" }.All(sceneGuards.Contains)
             && missionView.Contains("bool inputFree = !viewportBlocked && !editingText && !overUi")
             && missionView.Contains("bool viewportBlocked = modal || _vm.EditorMenuVisible || dismissedMenu || _runtime.IsStudioCameraPreviewActive"),
             "scene LMB handles current UI transition and gizmo capture first, then gates placement and picking on every blocker");
-        Check(missionView.Contains("&& IsInsideSceneViewport(mouse)") && missionView.Contains("_cameraDragging = !GizmoInputCaptured &&"),
+        Check(missionView.Contains("(film || IsInsideSceneViewport(mouse))") && missionView.Contains("_cameraDragging = !GizmoInputCaptured &&")
+            && sceneGuards.Contains("!film") && missionView.Contains("HandleGizmoInput(mouse, insideScene, overUi, viewportBlocked || film, editingText")
+            && missionView.Contains("if (!film && !viewportBlocked && !editingText"),
             "native scene viewport bounds own new captures and active gizmo capture excludes free-camera movement");
         Check(missionView.Contains("bool rightPressed = RawInput.IsKeyPressed(InputKey.RightMouseButton)")
             && missionView.Contains("CaptureCamera(_cameraDragging, rightDown, rightPressed, viewportBlocked, editingText, insideScene, overUi)"),
             "camera gesture begins on a fresh RMB press and honors menu and preview ownership");
+        Check(missionView.Contains("widget.GlobalPosition") && missionView.Contains("origin.X + widget.Size.X")
+            && gizmoController.Contains("ReadUiHitState(widget)") && !gizmoController.Contains("widget.Bottom"),
+            "nested hit testing and the gizmo viewport share absolute native coordinates");
+        Check(missionView.Contains("if (_runtime.TryGroundClick(MissionScreen, mouse)) _vm.RefreshSelection()"),
+            "world picks synchronize the selected actor before a following hotkey");
         string screen=File.ReadAllText(Path.Combine(sourceRoot,"Source","Managed","GameDirectorScreen.cs"));
         Check(!screen.Contains("ScreenManager.PushScreen(") && !screen.Contains("ScreenManager.PopScreen(") && screen.Contains("_host.AddLayer(_layer)") && screen.Contains("_host.RemoveLayer(layer)"),"scene picker owns only a modal layer and preserves original main-menu screen");
-        Check(screen.Contains("Close(); GameDirectorEntry.StartStandaloneScene(options);") && screen.Contains("ScreenManager.TopScreen != _host"),"scene enter releases own modal before loading and checks active host ownership");
+        Check(screen.Contains("GameDirectorEntry.StartStandaloneScene(_vm.SelectedOptions, Close)") && screen.Contains("_vm.Status = problem") && screen.Contains("ScreenManager.TopScreen != _host"),"scene enter keeps picker until validation passes and reports failures on its active host");
     }
     private static void StudioFlows()
     {
@@ -404,6 +412,32 @@ internal static class GameUiTests
     }
     private static void WorkspaceFlows()
     {
+        var blank = new Session(); blank.State.Actors = new GameDirectorActorInfo[0]; blank.State.SelectedActorId = 0;
+        var empty = new GameDirectorUiVM(blank, null);
+        Check(!empty.EditorOutlinerVisible && empty.ShowResourceShortcut && !empty.HasOutlinerItems &&
+            !empty.CanAddAnotherActor && !empty.HasSceneActor && !empty.HasManualCameras,
+            "empty editor lets the viewport grow and still exposes the resource library");
+        empty.ExecuteResourcesTab();
+        Check(empty.EditorResourcesTab && empty.EditorOutlinerVisible && !empty.ShowResourceShortcut, "library opens even without scene items");
+        empty.ExecuteObjectsTab();
+        blank.State.Actors = new[] {new GameDirectorActorInfo {Id = 8, Name = "甲"}};
+        empty.Tick(.5f);
+        Check(empty.HasOutlinerItems && empty.EditorOutlinerVisible && empty.HasScenePeople && !empty.HasManualCameras &&
+            empty.CanAddAnotherActor, "first actor restores only the populated list");
+        empty.ExecuteRoutePage(); empty.ExecuteWorkflowNext(); empty.Choices.Single().ExecuteSelect();
+        blank.State.SelectedActorId = 8; empty.Tick(.5f);
+        Check(empty.RoutePage && !empty.CanDrawActorPath && empty.StandardWorkflowAction && !empty.FinishRouteIsNext,
+            "route selection stays in context and the start action has no duplicate");
+        empty.ExecuteWorkflowNext();
+        empty.AddGroundPoint(new[] { 0f, 0f, 1f }); empty.AddGroundPoint(new[] { 3f, 4f, 1f });
+        Check(empty.FinishRouteIsNext && !empty.StandardWorkflowAction && !empty.CanDrawActorPath,
+            "only one route completion action is visible");
+        empty.ExecuteWorkflowNext();
+        Check(empty.CanContinueActorPath && !empty.CanAppendWalk && empty.HasWorkflowAction, "first walking step appears once as next action");
+        empty.ExecuteWorkflowNext();
+        Check(empty.CanPlayRoute && empty.CanAppendWalk && !empty.RouteDetailsOpen && !empty.RoutePlanOpen, "after adding a step the route may play without exposing advanced plans");
+        empty.ExecuteToggleRouteDetails(); empty.ExecuteToggleRoutePlan(); empty.ExecuteCameraPage(); empty.ExecuteRoutePage();
+        Check(empty.RouteDetailsOpen && empty.RoutePlanOpen && empty.Steps.Count == 1, "returning to route tools keeps advanced settings and clip draft");
         var session = new Session(); session.State.SelectedActorId = 0; var vm = new GameDirectorUiVM(session, null);
         Func<int> selected = () => new[] { vm.ScenePage, vm.CharacterPage, vm.BattlePage, vm.CameraPage, vm.RoutePage, vm.RecordingPage }.Count(x => x);
         Func<int> tabs = () => new[] { vm.EditorObjectsTab, vm.EditorResourcesTab }.Count(x => x);
@@ -469,7 +503,81 @@ internal static class GameUiTests
         vm.ExecuteClosePicker(); Check(vm.CharacterComposerVisible && !vm.WorkspaceEnabled, "closing nested template picker keeps the workspace blocked by character setup");
         vm.ExecuteCloseCharacterComposer(); Check(!vm.CharacterComposerVisible && vm.WorkspaceEnabled && vm.Steps.Count == 1, "closing composer restores interaction and preserves route draft");
         vm.ExecuteChangeOutput(); Check(vm.OutputVisible && vm.WorkspaceVisible && !vm.WorkspaceEnabled, "output modal blocks the retained workspace");
+        string entered = null;
+        var filmPicker = new GameDirectorScenePickerVM(new[] { "sturgia_castle_siege_001", "village_a" }, name => entered=name, null);
+        filmPicker.FilterText = "unrelated"; filmPicker.ExecuteSeaRaid();
+        Check(filmPicker.HasFilmPreset && filmPicker.SeaRaidSelected && filmPicker.CastleFilter &&
+            filmPicker.SelectedOptions.WallLevel == 1 && filmPicker.SelectedOptions.IsSiege && filmPicker.Scenes.Single().IsSelected &&
+            filmPicker.PresetSummary.Contains("破损") && filmPicker.PresetSummary.Contains("30 秒"), "built-in film selects the actual first-level castle, breach and duration: " + filmPicker.Status);
+        filmPicker.Scenes.Single().ExecuteSelect();
+        Check(filmPicker.HasFilmPreset && filmPicker.SelectedOptions.WallLevel == 1, "clicking the already selected castle keeps the take");
+        filmPicker.ExecuteEnter();
+        Check(entered == "sturgia_castle_siege_001", "film enters only its own active scene after confirmation");
+        var filmSession = new Session();
+        filmSession.State.IsStandaloneScenario = true;
+        filmSession.State.ScenarioPayload = GameDirectorProjectStorage.Serialize(filmPicker.SelectedOptions);
+        filmSession.State.FilmProgress = "准备中";
+        var filmVm = new GameDirectorUiVM(filmSession,null);
+        Check(filmVm.HasFilmPreset && filmVm.RecordingPage && !filmVm.CanRecordFilm && filmVm.FilmDescription.Contains("破损"),
+            "film opens recording page with entry disabled during staging");
+        Check(filmVm.FilmWorkspaceVisible && !filmVm.EditorWorkspaceVisible && !filmVm.EditorOutlinerVisible &&
+            !filmVm.EditorSidebarVisible && !filmVm.FilmNeedsReset && !filmVm.HasFilmNote,
+            "preset staging uses a dedicated workspace with no manual editor or inactive action button");
+        Check(filmVm.FilmShots.Select(a => a.TimeRange).SequenceEqual(new[] { "0–7 秒", "7–15 秒", "15–30 秒" }) &&
+            filmVm.FilmShots[0].ShotName.Contains("远景") && filmVm.FilmShots[1].ShotName.Contains("跟拍") &&
+            filmVm.FilmShots[2].ShotName.Contains("交战") && filmVm.FilmSchedule.Contains("8 秒") &&
+            filmVm.FilmDescription.Contains("海寇 16 人") && filmVm.FilmDescription.Contains("斯特吉亚守军 16 人"),
+            "storyboard uses actual shot timings, cast and charge cue from the selected preset");
+        filmVm.ExecuteRecordFilm();
+        Check(!filmSession.Commands.Any(c => c.Op=="studio_record_film"), "early request cannot start capture");
+        filmSession.State.FilmReady=true;filmSession.State.FilmProgress="可以录制";filmVm.Tick(.5f);filmVm.ExecuteRecordFilm();
+        Check(filmVm.CanRecordFilm && filmVm.RecordFilmCaption=="录制 30 秒" && filmSession.Commands.Last().Op=="studio_record_film",
+            "one action submits the complete take when ready");
+        filmSession.State.RecordingActive=true;filmVm.Tick(.5f);
+        int sent=filmSession.Commands.Count;filmVm.ExecuteRecordFilm();filmVm.ExecuteStageFilm();
+        Check(filmSession.Commands.Count==sent, "cannot reset the formation or start another film while capturing");
+        filmVm.ExecuteFreeEditor(); filmVm.ExecuteManualRecording();
+        Check(filmVm.FilmWorkspaceVisible && !filmVm.FilmCanEdit && !filmVm.FilmNeedsReset && !filmVm.CanRecordFilm,
+            "recording isolates the preset from manual changes");
+        filmSession.State.RecordingActive = false; filmSession.State.FilmReady = false;
+        filmSession.State.FilmPhase = "encoding"; filmVm.Tick(.5f);
+        Check(!filmVm.FilmCanEdit && !filmVm.FilmNeedsReset && !filmVm.CanRecordFilm, "encoding has no conflicting reset or click-to-record");
+        filmSession.State.FilmPhase = "complete";
+        filmSession.State.FilmProgress = "有声 MP4 已保存。 BAR_123456 实采 23.6 帧/秒 补帧 191";
+        filmSession.State.FilmResultNote = "本次未检测到双方接触，请重新布阵后再拍。";
+        filmVm.Tick(.5f);
+        Check(!filmVm.CanRecordFilm && filmVm.FilmNeedsReset && filmVm.FilmHeadline.Contains("有声") &&
+            filmVm.HasFilmNote && filmVm.FilmNote == filmSession.State.FilmResultNote &&
+            !(filmVm.FilmProgress + filmVm.FilmHeadline + filmVm.FilmNote).Contains("BAR_") &&
+            !(filmVm.FilmProgress + filmVm.FilmHeadline + filmVm.FilmNote).Contains("补帧"),
+            "film result names the outcome and next action without diagnostics or random file IDs");
+        filmVm.ExecuteRecordFilm(); Check(filmSession.Commands.Count == sent, "completed film must be reset first");
+        filmVm.ExecuteStageFilm(); Check(filmSession.Last.Op == "studio_stage_film", "completed take offers exactly the restage command");
+        filmSession.State.FilmPhase = "ready"; filmSession.State.FilmReady = true; filmSession.State.FilmResultNote = "";
+        filmVm.Tick(.5f);
+        Check(filmVm.CanRecordFilm && !filmVm.FilmNeedsReset && !filmVm.HasFilmNote, "restaging clears the old take and enables recording");
+        filmVm.ExecuteManualRecording();
+        Check(!filmVm.FilmWorkspaceVisible && filmVm.EditorWorkspaceVisible && filmVm.CameraPage &&
+            filmVm.EditorSidebarVisible, "manual recording without hand-built cameras leads to the camera tool");
+        filmVm.ExecuteToggleCameraDetails(); filmVm.ShotFields[0].Value = "手动机位草稿";
+        filmVm.ExecutePresetWorkspace(); Check(filmVm.FilmWorkspaceVisible && filmVm.FilmShots.Count == 3, "return to preset does not duplicate storyboard rows");
+        filmVm.ExecuteFreeEditor(); Check(filmVm.CameraPage && filmVm.CameraDetailsOpen && filmVm.ShotFields[0].Value == "手动机位草稿",
+            "switching workspaces restores the last manual tool, disclosure and draft");
+        filmVm.ExecutePresetWorkspace(); filmSession.State.FilmPhase = "error"; filmSession.State.FilmProgress = "短片录制失败。音频中断";
+        filmVm.Tick(.5f);
+        Check(filmVm.CanRecordFilm && !filmVm.FilmNeedsReset && filmVm.FilmNote == "音频中断",
+            "a recoverable error offers direct retry with the original reason");
+        filmPicker.SelectPreset(GameDirectorFilmPreset.SeaRaid(),false);
+        Check(filmPicker.HasFilmPreset && !filmPicker.SeaRaidSelected,"an imported take remains distinct from the embedded shortcut");
+        filmPicker.ExecuteClearFilmPreset();
+        Check(!filmPicker.HasFilmPreset && !filmPicker.SelectedOptions.IsSiege && filmPicker.SelectedOptions.WallLevel==0,
+            "clearing the preset leaves ordinary scene settings intact");
+        filmPicker.ExecuteSeaRaid();filmPicker.ExecuteVillageScenes();
+        Check(!filmPicker.HasFilmPreset && filmPicker.Scenes.Count==1,"switching category clears the preset and its wall state");
         var scenes = new GameDirectorScenePickerVM(new[] { "battle_terrain_a", "town_center_a", "castle_a", "village_a", "test_scene" }, null, null);
+        scenes.ExecuteOtherScenes();scenes.Scenes[0].ExecuteSelect();scenes.ExecuteSeaRaid();
+        Check(!scenes.HasFilmPreset && scenes.SelectedOptions.SceneName=="test_scene" && scenes.Status.Contains("sturgia_castle_siege_001"),
+            "a missing active scene reports its ID and preserves the old selection");
         Check(!scenes.OutputVisible && scenes.BrowserVisible, "confirmed destination is reused when reopening scene picker");
         scenes.ExecuteTownScenes(); Check(scenes.TownFilter && scenes.Scenes.Count == 1 && scenes.Scenes[0].Detail == "town_center_a", "town category dispatch");
         scenes.ExecuteCastleScenes(); Check(scenes.CastleFilter && scenes.Scenes.Count == 1 && scenes.Scenes[0].Detail == "castle_a", "castle category dispatch");
@@ -634,10 +742,107 @@ internal static class GameUiTests
         Check(!GameDirectorProjectStorage.OutputConfirmed, "saved network path cannot bypass destination validation");
         GameDirectorProjectStorage.PreferenceStore = new GameDirectorOutputPreferenceStore(Path.Combine(root, "ui-preferences.json"));
     }
+    private static void EditorShortcutsAndSettings(string root)
+    {
+        var session = new Session();
+        session.State.Actors[0].Owned = session.State.Actors[1].Owned = true;
+        session.State.Actors[0].Position = new[] { 1f, 2f, 3f };
+        session.State.Actors[1].Position = new[] { 7f, 2f, 1f };
+        var vm = new GameDirectorUiVM(session, null);
+        Func<InputKey, bool, bool, bool> press = (key, ctrl, alt) => vm.HandleEditorShortcut(k => k == key, ctrl, alt);
+        Check(press(InputKey.T,false,false) && session.Last.Op=="begin_move_actor", "T begins translate");
+        Check(press(InputKey.R,false,false) && session.Last.Op=="begin_rotate_actor", "R begins rotate");
+        Check(press(InputKey.W,false,false) && session.Last.Op=="begin_move_actor" && press(InputKey.E,false,false) && session.Last.Op=="begin_rotate_actor", "legacy W and E compatible");
+        Check(press(InputKey.V,false,false) && session.Last.Op=="cancel_tool", "V returns to selection");
+        Check(!vm.HandleEditorShortcut(k => k == InputKey.T, false, false, true) &&
+            vm.HandleEditorShortcut(k => k == InputKey.V, false, false, true) && session.Last.Op == "cancel_tool",
+            "placement blocks transform tools while V returns to selection");
+        int before = session.Commands.Count;
+        Check(vm.LocalAxes && press(InputKey.W,false,true) && !vm.LocalAxes && press(InputKey.L,false,true) && vm.LocalAxes &&
+            session.Commands.Count==before, "local/world commands never start actor transforms");
+        Check(vm.HelpersVisible && press(InputKey.H,false,false) && !vm.HelpersVisible, "H toggles helper visibility");
+        Check(!press(InputKey.F,true,true) && !press(InputKey.W,true,false), "modifier conflicts do not leak to actor tools");
+        var priorRows = vm.SceneActors.ToArray();
+        session.State.SelectedActorId=2; session.State.SelectedActorRevision++;
+        vm.RefreshSelection();
+        Check(priorRows.SequenceEqual(vm.SceneActors) && !priorRows[0].IsSelected && priorRows[1].IsSelected,
+            "world selection updates existing outliner rows without rebuilding the scrolling list");
+        priorRows[0].ExecuteSelect();
+        Check(priorRows.SequenceEqual(vm.SceneActors) && priorRows[0].IsSelected && !priorRows[1].IsSelected &&
+            vm.ActorPositionX == "1", "outliner selection is immediate and preserves row instances");
+        priorRows[1].ExecuteSelect();
+        Check(press(InputKey.F,false,false) && session.Last.Op=="focus_actor" && session.Last.ActorId==2 && vm.ActorPositionX=="7",
+            "rapid pick and focus use new actor before timed poll");
+        Check(press(InputKey.Z,true,false) && session.Last.Op=="undo_edit" && press(InputKey.Y,true,false) && session.Last.Op=="redo_edit",
+            "transform undo redo shortcuts");
+        Check(press(InputKey.D6,false,true) && vm.ScenePage, "Alt+6 opens scene properties");
+        Check(press(InputKey.D2,false,true) && session.Last.Op=="save_plan", "Alt+2 saves current project");
+        before = session.Commands.Count;
+        Check(press(InputKey.D3,false,true) && vm.FileMenuVisible && !press(InputKey.T,false,false) && session.Commands.Count==before,
+            "Alt+3 opens project menu without replacing the draft");
+        vm.ExecuteCloseEditorMenu(); vm.ExecuteChangeOutput();
+        Check(!press(InputKey.R,false,false) && session.Commands.Count==before, "modal excludes editor keyboard tools");
+        vm.ExecuteCloseOutput(); vm.SetGizmoDragging(true);
+        Check(!press(InputKey.S,true,false) && session.Commands.Count==before, "drag capture blocks keyboard save");
+        vm.SetGizmoDragging(false); vm.ExecuteRoutePage();
+        Check(press(InputKey.Space,false,false) && vm.DrawingRoute && vm.HelpersVisible && !press(InputKey.R,false,false),
+            "Space enters route drawing and reveals its helpers");
+        vm.AddGroundPoint(new[]{1f,2f,0f}); vm.AddGroundPoint(new[]{3f,4f,0f}); vm.ExecuteFinishRoute();
+        Check(press(InputKey.Space,false,false) && vm.DrawingRoute && vm.RoutePointCount==2, "Space resumes the previous draft without clearing it");
+        vm.AddGroundPoint(new[]{6f,7f,0f});
+        Check(press(InputKey.V,false,false) && !vm.DrawingRoute && vm.RoutePointCount==2 && session.Last.Op=="cancel_tool",
+            "V cancels only the current drawing transaction and restores the saved draft");
+        vm.ExecuteAddWalkingStep();
+        vm.ExecuteWindowMenu(); vm.ExecutePreferences();
+        Check(vm.PreferencesPage && vm.RightDockVisible && !vm.EditorMenuVisible && vm.PreferenceFields.Count==7 && vm.PreferenceSwitches.Count==2,
+            "integrated preferences use one bounded inspector");
+        string path=Path.Combine(root,"director.json");
+        vm.PreferenceFields[0].Value="NaN"; vm.ExecuteSavePreferences();
+        Check(!File.Exists(path) && GameDirectorDefaults.Read().FreeCameraSpeed==4, "invalid draft cannot replace local defaults");
+        vm.PreferenceFields[0].Value="8.5"; vm.PreferenceFields[6].Value="F9"; vm.ExecuteSavePreferences();
+        Check(!File.Exists(path) && vm.Status.Contains("F9"), "recording stop key reserved");
+        vm.PreferenceFields[6].Value=" f11 "; vm.PreferenceFields[2].Value="71.5"; vm.ExecuteSavePreferences();
+        Check(!File.Exists(path), "fractional default FOV rejected");
+        vm.PreferenceFields[2].Value="71"; vm.PreferenceFields[3].Value="4.5"; vm.PreferenceFields[4].Value="7"; vm.PreferenceFields[5].Value="2.25";
+        vm.PreferenceSwitches[0].ExecuteSelect(); vm.PreferenceSwitches[1].ExecuteSelect();
+        vm.ExecuteSavePreferences();
+        Check(File.Exists(path) && vm.PreferenceFields[6].Value=="F11" && vm.Status.Contains("已保存"), "save normalizes local key and persists");
+        GameDirectorDefaults.Store = new GameDirectorPreferenceFile(path);
+        var saved=GameDirectorDefaults.Read();
+        Check(!saved.EnableMissionEntry && !saved.DiagnosticLogging && saved.FreeCameraSpeed==8.5f && saved.OpenKey=="F11" &&
+            saved.DefaultFieldOfView==71 && saved.DefaultRouteStepSeconds==7 && saved.DefaultWalkSpeed==2.25f, "settings survive a fresh read");
+        vm.ExecuteAddWalkingStep(); vm.ExecutePlayRoute();
+        Check(session.Last.Steps[0].Duration==3 && session.Last.Steps[1].Duration==7 && session.Last.Speed==2.25f,
+            "new settings preserve existing steps and supply navigation defaults");
+        Check(vm.CameraFields.First(f=>f.Label.StartsWith("视野")).Value=="71", "untouched camera inherits configured FOV");
+        Check(vm.CameraDistanceField.Count == 1 && vm.CameraDistanceField[0].Value == "4.5" && !vm.CameraUsesDistance,
+            "follow distance preference updates a blank camera without adding unrelated fields to fixed mode");
+        vm.ExecuteCameraPage(); vm.ShotControls[0].ExecuteSelect(); vm.ExecuteBindCameraActor();
+        Check(vm.CameraUsesDistance && vm.CameraUsesActor, "follow distance appears only for third person");
+        int shotCount = session.Commands.Count;
+        vm.CameraDistanceField[0].Value = "0"; vm.ExecuteAddCamera();
+        Check(session.Commands.Count == shotCount, "invalid distance rejected before dispatch");
+        vm.CameraDistanceField[0].Value = "6.25"; vm.ExecuteAddCamera();
+        var followDraft = GameDirectorProjectStorage.Deserialize<GameDirectorCameraDefinition>(session.Last.StudioPayload);
+        Check(followDraft.Mode == "third" && followDraft.ActorId == 2 && followDraft.FollowDistance == 6.25f, "new camera sends its own follow distance");
+        vm.ShotControls[0].ExecuteSelect();
+        Check(!vm.CameraUsesDistance && vm.CameraUsesActor, "first person has no distance control");
+        vm.CameraFields.First(f=>f.Label.StartsWith("视野")).Value="86";
+        vm.ExecuteResetPreferences();
+        Check(GameDirectorDefaults.Read().OpenKey=="F11" && vm.PreferenceFields[6].Value=="F10", "reset is a draft until saved");
+        vm.ExecuteSavePreferences();
+        Check(GameDirectorDefaults.Read().OpenKey=="F10" && vm.CameraFields.First(f=>f.Label.StartsWith("视野")).Value=="86",
+            "second atomic write preserves an edited shot");
+        Check(vm.CameraDistanceField[0].Value == "6.25", "preference reset preserves edited follow distance");
+        File.WriteAllText(path,"{broken"); GameDirectorDefaults.Store = new GameDirectorPreferenceFile(path);
+        Check(GameDirectorDefaults.Read().FreeCameraSpeed==4 && GameDirectorDefaults.Read().EnableMissionEntry, "damaged settings fall back safely");
+        GameDirectorDefaults.Store = new GameDirectorPreferenceFile(Path.Combine(root,"final.json"));
+    }
+
     public static int Main(string[] args)
     {
         string preferencesRoot = Path.Combine(Path.GetTempPath(), "BAR-preferences-tests-" + Guid.NewGuid().ToString("N"));
-        try { _gameRoot=args[1]; AppDomain.CurrentDomain.AssemblyResolve+=Resolve; Directory.CreateDirectory(preferencesRoot); OutputPersistence(preferencesRoot); UiData(); RoutesAndDrafts(); PickerAndInput(); StudioFlows(); WorkspaceFlows(); EditorCommandFlows(); GizmoCaptureUiFlows(); ScenePointerTransitionFlows(); GameUiCharacterContracts.Verify(Check); GameUiCameraHelperContracts.Verify(Check); GameUiCameraDraftContracts.Verify(Check); GameUiEditingContracts.Verify(Check); XmlContracts(args[0]); GameUiLayoutContracts.Verify(args[0],Check);
+        try { _gameRoot=args[1]; AppDomain.CurrentDomain.AssemblyResolve+=Resolve; Directory.CreateDirectory(preferencesRoot); GameDirectorDefaults.Store = new GameDirectorPreferenceFile(Path.Combine(preferencesRoot, "director.json")); OutputPersistence(preferencesRoot); UiData(); RoutesAndDrafts(); PickerAndInput(); StudioFlows(); WorkspaceFlows(); EditorCommandFlows(); GizmoCaptureUiFlows(); ScenePointerTransitionFlows(); GameUiCharacterContracts.Verify(Check); GameUiCameraHelperContracts.Verify(Check); GameUiCameraDraftContracts.Verify(Check); GameUiEditingContracts.Verify(Check); GameUiWorkflowContracts.Verify(Check); EditorShortcutsAndSettings(preferencesRoot); XmlContracts(args[0]); GameUiLayoutContracts.Verify(args[0],Check,_gameRoot);
             Console.WriteLine("Game UI offline checks passed: "+_checks); Console.WriteLine("No game/mission/native UI was launched. Visual/gameplay acceptance remains unverified."); return 0; }
         catch(Exception ex) { Console.Error.WriteLine(ex); return 1; }
         finally { if (Directory.Exists(preferencesRoot)) Directory.Delete(preferencesRoot, true); }

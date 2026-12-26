@@ -27,6 +27,11 @@ namespace BannerlordAnimationRender
         [DataContract] private sealed class SavedRouteTrigger { [DataMember] public GameDirectorCommand Command; [DataMember] public GameDirectorCameraDefinition Definition; }
         private void PlaySound(string id, Vec3? position)
         {
+            _sounds.Add(StartNativeSound(id, position));
+            _status = "已播放音频事件。";
+        }
+        private SoundEvent StartNativeSound(string id, Vec3? position)
+        {
             if (!_soundNames.Contains(id ?? "")) throw new ArgumentException("音频不在当前启用模块目录中。 ");
             if (_sounds.Count >= 32) throw new InvalidOperationException("最多同时创建32个导演音频事件；请先停止音频。 ");
             int eventId = SoundEvent.GetEventIdFromString(id);
@@ -34,7 +39,7 @@ namespace BannerlordAnimationRender
             SoundEvent sound = SoundEvent.CreateEvent(eventId, _mission.Scene);
             if (sound == null || !sound.IsValid) throw new InvalidOperationException("音频事件创建失败。 ");
             if (!(position.HasValue ? sound.PlayInPosition(position.Value) : sound.Play())) { sound.Stop(); throw new InvalidOperationException("音频事件无法播放。 "); }
-            _sounds.Add(sound); _status = "已播放音频事件。";
+            return sound;
         }
         private void StopSounds()
         {

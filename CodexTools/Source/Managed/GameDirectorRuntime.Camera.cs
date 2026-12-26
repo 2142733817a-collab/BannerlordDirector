@@ -12,7 +12,7 @@ namespace BannerlordAnimationRender
     {
         private MissionScreen _cameraScreen;
         private Camera _ownCamera, _priorCustomCamera;
-        private bool _priorAllowInput, _cameraCaptured;
+        private bool _priorAllowInput, _cameraCaptured, _filmOpeningPending;
         private string _cameraMode = "free";
         private int _cameraActorId;
         private float _cameraSpeed = 1;
@@ -36,7 +36,8 @@ namespace BannerlordAnimationRender
             ResumeControl(); _status = "已切换导演镜头。";
         }
         private void AdvanceCameraPlan(float dt) { if (!IsStudioCameraPreviewActive && !RecordingPresentationActive && _cameraRoute != null) _cameraRoute.Clock.Advance(dt); }
-        public void ApplyCamera(MissionScreen screen, float dt, Vec2 lookDelta, Vec3 localMove)
+        public void ApplyCamera(MissionScreen screen, float dt, Vec2 lookDelta, Vec3 localMove,
+            GameDirectorCameraGesture gesture = default(GameDirectorCameraGesture))
         {
             AssertThread(); if (!IsLive || _suspended || screen == null || !ReferenceEquals(screen.Mission, _mission) || screen.CombatCamera == null) return;
             if (!GameDirectorCommand.Finite(dt) || dt < 0 || !GameDirectorCommand.Finite(lookDelta.x) || !GameDirectorCommand.Finite(lookDelta.y) || !Finite(localMove)) return;
@@ -49,20 +50,49 @@ namespace BannerlordAnimationRender
             else if (!ReferenceEquals(_cameraScreen, screen)) throw new InvalidOperationException("导演镜头属于另一 MissionScreen。 ");
             // A new external custom camera has priority; never silently overwrite it.
             if (screen.CustomCamera != null && screen.CustomCamera != _ownCamera && screen.CustomCamera != _priorCustomCamera) { _status = "其他模块已接管镜头；导演镜头暂停。"; return; }
+            if (_filmOpeningPending && !RecordingPresentationActive && !IsStudioCameraPreviewActive)
+                TrySetFilmOpening(ScenarioLogic);
             if (TryApplyRecordingCamera()) { screen.CustomCamera = _ownCamera; screen.AllowInputWithCustomCamera = false; return; }
             if (TryApplyStudioCameraPreview()) { screen.CustomCamera = _ownCamera; screen.AllowInputWithCustomCamera = false; return; }
             if (_cameraMode == "free")
             {
                 MatrixFrame frame = _ownCamera.Frame; Vec3 direction = _ownCamera.Direction;
-                // GetMouseMoveX/Y is a pixel movement, matching the native
-                // MissionScreen's default 0.0035 radian mouse coefficient.
-                float bearing = direction.AsVec2.RotationInRadians - lookDelta.x * .0035f;
-                float elevation = Math.Max(-1.5f, Math.Min(1.5f, (float)Math.Asin(Math.Max(-1, Math.Min(1, direction.z))) - lookDelta.y * .0035f));
+                if (!GameDirectorCommand.Finite(gesture.PanX) || !GameDirectorCommand.Finite(gesture.PanY)) return;
+                bool pan = gesture.PanX != 0 || gesture.PanY != 0;
+                if (gesture.Orbit || pan || gesture.Zoom != 0)
+                {
+                    Actor subject;
+                    bool selected = _actors.TryGetValue(_selectedActorId, out subject) && subject.Agent.IsActive();
+                    Vec3 pivot = selected ? subject.Agent.GetEyeGlobalPosition() : frame.origin + direction * 5;
+                    if (!Finite(pivot)) return;
+                    Vec3 offset = pivot - frame.origin;
+                    float depth = Vec3.DotProduct(offset, direction);
+                    if (!selected || depth <= 0) depth = 5;
+                    if (gesture.Orbit && selected && offset.LengthSquared > .01f)
+                    {
+                        float radius = offset.Length;
+                        direction = offset * (1 / radius);
+                        frame = RotateEditorView(frame.origin, direction, lookDelta);
+                        frame.origin = pivot + frame.rotation.u * radius;
+                        direction = -frame.rotation.u;
+                        depth = radius;
+                        lookDelta = Vec2.Zero;
+                    }
+                    if (pan)
+                    {
+                        float units = GameDirectorCameraPolicy.PanScale(depth, _ownCamera.GetFovVertical(), Screen.RealScreenResolutionHeight);
+                        frame.origin += (frame.rotation.f * gesture.PanY - frame.rotation.s * gesture.PanX) * units;
+                    }
+                    if (gesture.Zoom != 0)
+                        frame.origin += direction * GameDirectorCameraPolicy.ZoomDistance(depth, gesture.Zoom);
+                }
                 Vec3 move = frame.rotation.s * localMove.x + direction * localMove.y + Vec3.Up * localMove.z;
-                // Public callers may supply movement too. Keep the largest MCM
-                // speed (30 x 8), while preserving every configured Shift boost.
                 if (move.LengthSquared > 57600) { move.Normalize(); move *= 240; }
-                _ownCamera.Frame = Camera.ConstructCameraFromPositionElevationBearing(frame.origin + move * Math.Min(dt, .1f) * _cameraSpeed, elevation, bearing);
+                frame.origin += move * Math.Min(dt, .1f) * _cameraSpeed;
+                // Leave a stationary frame alone. Rebuilding a view every tick
+                // previously discarded roll or clamped a steep imported camera.
+                if (lookDelta.x != 0 || lookDelta.y != 0) frame = RotateEditorView(frame.origin, direction, lookDelta);
+                if (Finite(frame.origin)) _ownCamera.Frame = frame;
             }
             else if (_cameraMode == "fixed" && _fixedCameraPosition.HasValue)
             { MatrixFrame frame = _ownCamera.Frame; frame.origin = _fixedCameraPosition.Value; _ownCamera.Frame = frame; }
@@ -88,13 +118,40 @@ namespace BannerlordAnimationRender
             }
             screen.CustomCamera = _ownCamera; screen.AllowInputWithCustomCamera = false;
         }
+        private static MatrixFrame RotateEditorView(Vec3 origin, Vec3 direction, Vec2 delta)
+        {
+            // Match MissionScreen's pixel-to-radian coefficient and bearing convention.
+            float bearing = direction.AsVec2.RotationInRadians - delta.x * .0035f;
+            float elevation = Math.Max(-1.55f, Math.Min(1.55f,
+                (float)Math.Asin(Math.Max(-1, Math.Min(1, direction.z))) - delta.y * .0035f));
+            return Camera.ConstructCameraFromPositionElevationBearing(origin, elevation, bearing);
+        }
+        private bool TrySetFilmOpening(GameDirectorScenarioLogic scenario)
+        {
+            if (scenario.Film == null || !scenario.FilmStaged ||
+                (scenario.Film.Shots[0].Kind != "wide" && !scenario.FilmReady)) return false;
+            _filmOpeningPending = false;
+            // Frame the stage from the opening mark without borrowing its
+            // cinematic lens. Only an actual take should use the shot FOV.
+            _ownCamera.Frame = SampleFilmFrame(new GameDirectorFilmCamera(scenario.Film), 0);
+            SubModule.Log("Director entry camera: film opening; editor FOV=" + GameDirectorCameraPolicy.EditorFovDegrees + "; scene=" + _mission.SceneName);
+            return true;
+        }
         private void InitializeStandaloneCamera()
         {
             var scenario = _mission.GetMissionBehavior<GameDirectorScenarioLogic>();
             // Existing campaign missions keep their actual current camera and
             // main agent. A standalone scene has no player to initialize it.
             if (scenario == null || !scenario.IsStandalone || _priorCustomCamera != null) return;
+            // Establish the native, unzoomed view before all entry paths,
+            // including reopening the editor and waiting for actors to spawn.
+            _ownCamera.SetFovVertical(GameDirectorCameraPolicy.EditorFovRadians, Screen.AspectRatio, .05f, 12500f);
             if (_standaloneDirectorFrame.HasValue) { _ownCamera.Frame = _standaloneDirectorFrame.Value; return; }
+            if (scenario.Film != null)
+            {
+                _filmOpeningPending = true;
+                if (TrySetFilmOpening(scenario)) return;
+            }
             Agent player = _mission.MainAgent;
             if (player != null && player.IsActive() && Finite(player.GetEyeGlobalPosition()) && Finite(player.LookDirection) && player.LookDirection.LengthSquared > .001f)
             {

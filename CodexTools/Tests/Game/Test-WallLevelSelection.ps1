@@ -8,13 +8,13 @@ $reports = Join-Path $taskTools 'Reports\WallLevelSelection'
 $dotnet = (Get-Command dotnet -ErrorAction Stop).Source
 $sdk = (& $dotnet --version).Trim()
 $compiler = Join-Path (Split-Path $dotnet) ('sdk\' + $sdk + '\Roslyn\bincore\csc.dll')
-$framework = 'C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.7.2'
+$framework = if ($env:FrameworkPathOverride) { $env:FrameworkPathOverride } else { 'C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.7.2' }
 $exe = Join-Path $build 'WallLevelSelectionHarness.exe'
 $compile = @($compiler, '/nologo', '/noconfig', '/nostdlib+', '/target:exe', '/platform:x64', '/langversion:7.3', '/warnaserror+', ('/out:' + $exe))
-foreach ($name in @('mscorlib.dll','System.dll','System.Core.dll','System.Runtime.Serialization.dll')) { $compile += '/reference:' + (Join-Path $framework $name) }
+foreach ($name in @('mscorlib.dll','System.dll','System.Core.dll','System.Runtime.Serialization.dll','System.Xml.dll')) { $compile += '/reference:' + (Join-Path $framework $name) }
 $source = Join-Path $taskTools 'Source\Managed\GameDirectorScenarioOptions.cs'
 $harness = Join-Path $PSScriptRoot 'WallLevelSelectionHarness.cs'
-$output = @(& $dotnet @compile $source $harness 2>&1)
+$output = @(& $dotnet @compile $source (Join-Path $taskTools "Source\Managed\GameDirectorFilmPreset.cs") $harness 2>&1)
 if ($LASTEXITCODE -ne 0) { throw ($output -join [Environment]::NewLine) }
 $output = @(& $exe 2>&1)
 if ($LASTEXITCODE -ne 0) { throw ($output -join [Environment]::NewLine) }

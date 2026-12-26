@@ -7,8 +7,8 @@ namespace BannerlordAnimationRender
     public sealed partial class GameDirectorUiVM
     {
         [DataSourceProperty] public MBBindingList<GameDirectorRouteOverlayVM> CameraHelpers { get; private set; } = new MBBindingList<GameDirectorRouteOverlayVM>();
-        [DataSourceProperty] public string CameraHelperHint { get { return "镜头线框：真实视角与画幅比例；锥体示意长度 10 米，不表示遮挡或可见距离。"; } }
-        public void ClearCameraHelpers() { CameraHelpers.Clear(); }
+        [DataSourceProperty] public string CameraHelperHint { get { return "线框按镜头比例显示，长 10 米，不表示遮挡或可见距离。按 H 隐藏。"; } }
+        public void ClearCameraHelpers() { if (CameraHelpers.Count != 0) CameraHelpers.Clear(); }
         public void RefreshCameraHelpers(GameDirectorCameraHelperSnapshot[] shots, Func<float[], float[]> project,
             float width, float height, float inverseScale, float[] viewerOrigin, float[] viewerForward)
         {
@@ -34,8 +34,8 @@ namespace BannerlordAnimationRender
                 }
                 if (lines.Length == 0) continue;
                 float[] p = project(shot.Origin);
-                if (!ValidRoutePoint(p) || p[2] <= .05f || p[0] < 4 || p[1] < 4 || p[0] > width-240/inverseScale || p[1] > height-24/inverseScale) continue;
-                string name = (shot.Id == _studioCameraId ? "▶ " : "") + (string.IsNullOrWhiteSpace(shot.Name) ? "镜头 " + shot.Id : shot.Name);
+                if (!ValidRoutePoint(p) || p[2] <= .05f || p[0] < 4 || p[1] < 12/inverseScale || p[0] > width-248/inverseScale || p[1] > height-12/inverseScale) continue;
+                string name = (shot.Id == _studioCameraId ? "当前 " : "") + (string.IsNullOrWhiteSpace(shot.Name) ? "镜头 " + shot.Id : shot.Name);
                 if (name.Length > 12) name = name.Substring(0,11) + "…";
                 PutCameraHelper(ref used, p[0]*inverseScale+8, p[1]*inverseScale-12, 240, 24, 0,
                     name + " [" + shot.VerticalFov.ToString("0.#",CultureInfo.InvariantCulture) + "°]");

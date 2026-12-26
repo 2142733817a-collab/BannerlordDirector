@@ -30,9 +30,11 @@ if (!$?) { throw 'Reused resource catalog checks failed.' }
 if (!$?) { throw 'Reused route clock checks failed.' }
 & (Join-Path $toolsRoot 'Tests\Game\Test-GameDirectorEntry.ps1') -GameRoot $GameRoot
 if (!$?) { throw 'Game entry flow checks failed.' }
+& (Join-Path $toolsRoot 'Tests\Game\Test-FilmPreset.ps1') -GameRoot $GameRoot -ManagedAssembly $managedDll
+if (!$?) { throw 'Film preset import, stock resources or shot timing failed.' }
 & (Join-Path $toolsRoot 'Tests\GameUi\Build-GameUiTests.ps1') -GameRoot $GameRoot
 if (!$?) { throw 'Game UI binding/resource and model checks failed.' }
-& (Join-Path $toolsRoot 'Tests\Director\Test-EditHistory.ps1') -ReportDirectory (Join-Path $toolsRoot 'Reports\EditorGizmo-v0.8.12')
+& (Join-Path $toolsRoot 'Tests\Director\Test-EditHistory.ps1') -ReportDirectory (Join-Path $toolsRoot 'Reports\EditorGizmo-v0.9.4')
 if (!$?) { throw 'Actor transform history checks failed.' }
 & (Join-Path $toolsRoot 'Tests\Game\Test-GizmoMath.ps1')
 if (!$?) { throw 'Gizmo math checks failed.' }
@@ -49,7 +51,9 @@ if (!$?) { throw 'Game runtime call boundary checks failed.' }
 & (Join-Path $toolsRoot 'Tests\Game\Test-GameContracts.ps1') -ManagedAssembly $managedDll -GameRoot $GameRoot
 if (!$?) { throw 'Game entry/lifecycle/UI checks failed.' }
 & (Join-Path $toolsRoot 'Tests\Game\Test-GameFramework.ps1') -AssemblyPath $managedDll -GameRoot $GameRoot
-if (!$?) { throw 'Four-framework API and scoped Esc integration checks failed.' }
+if (!$?) { throw 'Native Esc integration, hotkey and settings checks failed.' }
+& (Join-Path $toolsRoot 'Tests\Game\Test-VanillaBuild.ps1') -GameRoot $GameRoot
+if (!$?) { throw 'Isolated official-only build failed.' }
 & (Join-Path $toolsRoot 'Tests\Game\Test-ScenarioContracts.ps1') -GameRoot $GameRoot
 if (!$?) { throw 'Scenario data and actual game API adapter checks failed.' }
 & (Join-Path $toolsRoot 'Tests\Game\Test-WallLevelSelection.ps1') -ManagedAssembly $managedDll
@@ -64,10 +68,12 @@ if (!$?) { throw 'Native arena and settlement activity checks failed.' }
 if (!$?) { throw 'Standalone activity component and native prop lifecycle checks failed.' }
 & (Join-Path $toolsRoot 'Tests\Game\Test-ScenarioLifecycle.ps1') -ManagedAssembly $managedDll -GameRoot $GameRoot
 if (!$?) { throw 'Standalone scene team initialization lifecycle checks failed.' }
+& (Join-Path $toolsRoot 'Tests\Game\Test-TeamTactics.ps1') -GameRoot $GameRoot
+if (!$?) { throw 'Director team tactics regression failed.' }
 & (Join-Path $toolsRoot 'Tests\Game\Test-ScenarioNpcHook.ps1') -GameRoot $GameRoot
-if (!$?) { throw 'Borrowed-NPC exact API and prefix scope checks failed.' }
+if (!$?) { throw 'Borrowed-NPC behavior ownership and restoration checks failed.' }
 & (Join-Path $toolsRoot 'Tests\Game\Test-ConversationGuard.ps1') -GameRoot $GameRoot -ManagedAssembly $managedDll
-if (!$?) { throw 'Standalone conversation getter checks failed.' }
+if (!$?) { throw 'Standalone activity isolation checks failed.' }
 & (Join-Path $toolsRoot 'Tests\Game\Test-ConversationIntegration.ps1') -ManagedAssembly $managedDll -GameRoot $GameRoot
 if (!$?) { throw 'Conversation lifecycle integration checks failed.' }
 & (Join-Path $toolsRoot 'Tests\Game\Test-CameraControls.ps1') -ManagedAssembly $managedDll -GameRoot $GameRoot
@@ -76,6 +82,8 @@ if (!$?) { throw 'Camera spawn and editor input checks failed.' }
 if (!$?) { throw 'Character composer data and native isolation checks failed.' }
 & (Join-Path $toolsRoot 'Scripts\Test-GameDirectorRecording.ps1') -GameRoot $GameRoot
 if (!$?) { throw 'Recording code and synthetic MP4 encoding checks failed.' }
+& (Join-Path $toolsRoot 'Tests\Game\Test-RecordingAudio.ps1')
+if (!$?) { throw 'Game audio mux checks failed.' }
 $resolvedStage = [IO.Path]::GetFullPath($stagingRoot)
 if (-not $resolvedStage.StartsWith([IO.Path]::GetFullPath((Join-Path $toolsRoot 'Build')) + '\',[StringComparison]::OrdinalIgnoreCase)) { throw 'Staging path escapes build workspace.' }
 if (Test-Path -LiteralPath $resolvedStage) {

@@ -161,7 +161,13 @@ namespace BannerlordAnimationRender
         public string DraftRouteMode { get; set; }
         public string DraftCameraMode { get; set; }
         public string[] StudioCameras { get; set; } = new string[0];
+        public string FilmProgress { get; set; }
+        public bool FilmReady { get; set; }
+        public string FilmPhase { get; set; }
+        public string FilmResultNote { get; set; }
         public string StudioStatus { get; set; }
+        public string ManualPhase { get; set; }
+        public int WaitingCameraId { get; set; }
         public string VideoDirectory { get; set; }
         public string ScenarioSummary { get; set; }
         public string ScenarioPayload { get; set; }
@@ -170,6 +176,11 @@ namespace BannerlordAnimationRender
         public int LastCreatedCameraId { get; set; }
         public bool RecordingActive { get; set; }
         public bool IsStandaloneScenario { get; set; }
+        public bool BattleRunning { get; set; }
+        public bool BattleReady { get; set; }
+        public int AttackerCount { get; set; }
+        public int DefenderCount { get; set; }
+        public int PendingSpawnCount { get; set; }
         internal GameDirectorState Copy()
         {
             var actors = new GameDirectorActorInfo[Actors.Length];
@@ -180,9 +191,12 @@ namespace BannerlordAnimationRender
                 DraftPlanRevision = DraftPlanRevision, DraftPathName = DraftPathName, DraftRouteMode = DraftRouteMode, DraftCameraMode = DraftCameraMode,
                 DraftPoints = DraftPoints == null ? null : Array.ConvertAll(DraftPoints, p => (float[])p.Clone()),
                 StudioCameras = StudioCameras == null ? new string[0] : (string[])StudioCameras.Clone(),
-                StudioStatus = StudioStatus, VideoDirectory = VideoDirectory, ScenarioSummary = ScenarioSummary,
+                FilmProgress = FilmProgress, FilmReady = FilmReady, FilmPhase = FilmPhase, FilmResultNote = FilmResultNote, StudioStatus = StudioStatus, VideoDirectory = VideoDirectory, ScenarioSummary = ScenarioSummary,
                 ScenarioPayload = ScenarioPayload, CameraPayload = CameraPayload, CameraCreationRevision = CameraCreationRevision, LastCreatedCameraId = LastCreatedCameraId,
+                ManualPhase = ManualPhase, WaitingCameraId = WaitingCameraId,
                 RecordingActive = RecordingActive, IsStandaloneScenario = IsStandaloneScenario,
+                BattleRunning = BattleRunning, BattleReady = BattleReady, AttackerCount = AttackerCount,
+                DefenderCount = DefenderCount, PendingSpawnCount = PendingSpawnCount,
                 DraftSteps = DraftSteps == null ? null : EditorRoutePlan.Validate(DraftSteps) };
         }
     }

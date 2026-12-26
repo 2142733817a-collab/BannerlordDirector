@@ -26,8 +26,16 @@ namespace BannerlordAnimationRender
         private GameDirectorRuntime _runtime;
         private GameDirectorUiVM _vm;
         private int _handledEscapeFrame = -1;
-        private bool _finalizing, _cameraDragging;
-        public GameDirectorMissionView() { ViewOrderPriority = 1; }
+        private bool _finalizing, _cameraDragging, _panning;
+        private static readonly Func<InputKey, bool> KeyPressed = RawInput.IsKeyPressed;
+        private readonly GameDirectorMissionEntry _entry = new GameDirectorMissionEntry();
+        private readonly bool _openOnInitialize;
+        public GameDirectorMissionView() : this(true) { }
+        internal GameDirectorMissionView(bool openOnInitialize)
+        {
+            _openOnInitialize = openOnInitialize;
+            ViewOrderPriority = 1;
+        }
         public static void ShowFor(Mission mission)
         {
             if (mission == null) return;
@@ -38,7 +46,17 @@ namespace BannerlordAnimationRender
             { InformationManager.DisplayMessage(new InformationMessage("当前任务界面尚未就绪。")); return; }
             screen.AddMissionView(new GameDirectorMissionView());
         }
-        public override void OnMissionScreenInitialize() { base.OnMissionScreenInitialize(); Open(); }
+        public override void OnMissionScreenInitialize()
+        {
+            base.OnMissionScreenInitialize();
+            _entry.Bind(MissionScreen);
+            if (_openOnInitialize) Open();
+        }
+        public override void OnSceneRenderingStarted()
+        {
+            base.OnSceneRenderingStarted();
+            if (_openOnInitialize) SubModule.Log("Director scene rendering started; panel=" + (_layer != null));
+        }
         private void Open()
         {
             if (_layer != null || MissionScreen == null) return;
@@ -50,6 +68,7 @@ namespace BannerlordAnimationRender
                 _vm.ConfigureCharacterEditor(_runtime);
                 stage = "native UI resources";
                 GameDirectorUiResources.LoadRequiredCategory("ui_group1");
+                GameDirectorUiResources.LoadRequiredCategory("ui_textures");
                 stage = "create layer";
                 _layer = new GauntletLayer("BARGameDirector", 100001, false) { IsFocusLayer = true };
                 stage = "load BARGameDirector movie";
@@ -57,8 +76,6 @@ namespace BannerlordAnimationRender
                 stage = "register input";
                 _layer.InputRestrictions.SetInputRestrictions(true, InputUsageMask.All);
                 _layer.Input.RegisterHotKeyCategory(HotKeyManager.GetCategory("GenericPanelGameKeyCategory"));
-                var directorKeys = GameDirectorFramework.GetHotKeyCategory();
-                if (directorKeys != null && MissionScreen.SceneLayer != null) MissionScreen.SceneLayer.Input.RegisterHotKeyCategory(directorKeys);
                 stage = "attach mission layer";
                 MissionScreen.AddLayer(_layer); ScreenManager.TrySetFocus(_layer);
                 stage = "resume director";
@@ -87,11 +104,15 @@ namespace BannerlordAnimationRender
             if (HandleRecordingPresentation(dt)) return;
             if (_layer == null)
             {
-                if (GameDirectorFramework.IsOpenKeyPressed(Input)) Open();
+                if (_entry.IsOpenKeyPressed(Input)) Open();
+                return;
+            }
+            if (OtherLayerHasFocus())
+            {
+                CancelGizmoCapture(true);
                 return;
             }
             _vm.Tick(dt);
-            _vm.RefreshActorEditing();
             bool scenePointerHandled = _vm.ConsumeScenePointerHandled();
             if (RawInput.IsKeyReleased(InputKey.Escape)) { OnEscape(); return; }
             try
@@ -101,44 +122,52 @@ namespace BannerlordAnimationRender
                 // ultrawide/4:3 sidebar click cannot leak into a ground raycast.
                 bool modal = _vm.PickerVisible || _vm.OutputVisible || _vm.CharacterComposerVisible;
                 bool overUi = IsMouseOverDirectorUi(mouse);
-                bool insideScene = GameDirectorUiInputPolicy.AllowsGroundInput(mouse.x, mouse.y, false, false) && IsInsideSceneViewport(mouse);
+                // A preset has no manual editor docks. Preserve free camera
+                // navigation over the exposed scene, but isolate editing tools.
+                bool film = _vm.FilmWorkspaceVisible;
+                bool insideScene = GameDirectorUiInputPolicy.AllowsGroundInput(mouse.x, mouse.y, false, false) &&
+                    (film || IsInsideSceneViewport(mouse));
                 bool rightDown = RawInput.IsKeyDown(InputKey.RightMouseButton);
                 bool rightPressed = RawInput.IsKeyPressed(InputKey.RightMouseButton);
                 bool leftPressed = RawInput.IsKeyPressed(InputKey.LeftMouseButton);
+                bool middleDown = RawInput.IsKeyDown(InputKey.MiddleMouseButton);
+                bool middlePressed = RawInput.IsKeyPressed(InputKey.MiddleMouseButton);
+                bool ctrl = RawInput.IsKeyDown(InputKey.LeftControl) || RawInput.IsKeyDown(InputKey.RightControl);
+                bool alt = RawInput.IsKeyDown(InputKey.LeftAlt) || RawInput.IsKeyDown(InputKey.RightAlt);
                 bool dismissedMenu = _vm.EditorMenuVisible && !overUi && insideScene &&
-                    (leftPressed || rightPressed);
+                    (leftPressed || rightPressed || middlePressed);
                 if (dismissedMenu) { _vm.ExecuteCloseEditorMenu(); _vm.ConsumeScenePointerHandled(); }
                 bool viewportBlocked = modal || _vm.EditorMenuVisible || dismissedMenu || _runtime.IsStudioCameraPreviewActive;
                 // Starting a camera gesture in the viewport commits the old text
                 // edit and releases its keyboard focus, as in the scene editor.
-                if (!viewportBlocked && insideScene && !overUi && (rightPressed || leftPressed))
+                if (!viewportBlocked && insideScene && !overUi && (rightPressed || leftPressed || middlePressed))
                     _layer.UIContext.EventManager.ClearFocus();
                 bool editingText = _layer.IsFocusedOnInput();
                 bool inputFree = !viewportBlocked && !editingText && !overUi;
-                bool gizmoConsumed = HandleGizmoInput(mouse, insideScene, overUi, viewportBlocked, editingText, scenePointerHandled || dismissedMenu, rightDown);
-                _cameraDragging = !GizmoInputCaptured && GameDirectorUiInputPolicy.CaptureCamera(_cameraDragging, rightDown, rightPressed, viewportBlocked, editingText, insideScene, overUi);
-                if (!viewportBlocked && !editingText && !rightDown && !GizmoInputCaptured)
+                bool gizmoConsumed = HandleGizmoInput(mouse, insideScene, overUi, viewportBlocked || film, editingText,
+                    scenePointerHandled || dismissedMenu, rightDown || middleDown || alt);
+                _cameraDragging = !GizmoInputCaptured && !_panning && GameDirectorUiInputPolicy.CaptureCamera(_cameraDragging, rightDown, rightPressed, viewportBlocked, editingText, insideScene, overUi);
+                _panning = !GizmoInputCaptured && !rightDown && alt && !ctrl &&
+                    GameDirectorUiInputPolicy.CaptureCamera(_panning, middleDown, middlePressed, viewportBlocked, editingText, insideScene, overUi);
+                var gesture = new GameDirectorCameraGesture();
+                if (inputFree && insideScene && !GizmoInputCaptured && !scenePointerHandled)
                 {
-                    bool ctrl = RawInput.IsKeyDown(InputKey.LeftControl) || RawInput.IsKeyDown(InputKey.RightControl);
-                    if (_vm.DrawingRoute)
+                    float scroll = RawInput.DeltaMouseScroll;
+                    if (ctrl && !alt && (scroll != 0 || middlePressed))
+                        _vm.SetNavigationSpeed(GameDirectorCameraPolicy.AdjustSpeed(_vm.NavigationSpeed, scroll, middlePressed));
+                    else if (alt && !ctrl) gesture.Zoom = scroll;
+                }
+                if (!film && !viewportBlocked && !editingText && !rightDown && !middleDown && !GizmoInputCaptured && !leftPressed)
+                {
+                    if (!_vm.HandleEditorShortcut(KeyPressed, ctrl, alt, _runtime.AwaitingGroundPlacement) && _vm.DrawingRoute)
                     {
-                        if (RawInput.IsKeyPressed(InputKey.Enter) || RawInput.IsKeyPressed(InputKey.NumpadEnter)) _vm.ExecuteFinishRoute();
-                        else if (RawInput.IsKeyPressed(InputKey.BackSpace) || (ctrl && RawInput.IsKeyPressed(InputKey.Z))) _vm.ExecuteUndoRoutePoint();
-                    }
-                    else if (!_runtime.AwaitingGroundPlacement && !scenePointerHandled)
-                    {
-                        if (ctrl && RawInput.IsKeyPressed(InputKey.Z)) _vm.ExecuteUndoEdit();
-                        else if (ctrl && RawInput.IsKeyPressed(InputKey.Y)) _vm.ExecuteRedoEdit();
-                        else if (!ctrl && RawInput.IsKeyPressed(InputKey.F)) _vm.ExecuteFocusActor();
-                        else if (!ctrl && _vm.CanTransformSelectedActor)
-                        {
-                            if (RawInput.IsKeyPressed(InputKey.W)) _vm.ExecuteBeginMoveActor();
-                            else if (RawInput.IsKeyPressed(InputKey.E)) _vm.ExecuteBeginRotateActor();
-                        }
+                        if (!ctrl && !alt && (RawInput.IsKeyPressed(InputKey.Space) ||
+                            RawInput.IsKeyPressed(InputKey.Enter) || RawInput.IsKeyPressed(InputKey.NumpadEnter))) _vm.ExecuteFinishRoute();
+                        else if (!alt && (RawInput.IsKeyPressed(InputKey.BackSpace) || (ctrl && RawInput.IsKeyPressed(InputKey.Z)))) _vm.ExecuteUndoRoutePoint();
                     }
                 }
                 Vec2 look = Vec2.Zero; Vec3 movement = Vec3.Zero;
-                if (leftPressed && inputFree && insideScene && !rightDown && !scenePointerHandled && !gizmoConsumed && !GizmoInputCaptured)
+                if (!film && leftPressed && inputFree && insideScene && !rightDown && !middleDown && !alt && !scenePointerHandled && !gizmoConsumed && !GizmoInputCaptured)
                 {
                     if (_vm.DrawingRoute)
                     {
@@ -146,16 +175,30 @@ namespace BannerlordAnimationRender
                         if (_runtime.TryReadGroundPosition(MissionScreen, mouse, out point)) _vm.AddGroundPoint(point);
                         else _vm.ShowError("没有命中地面，请点击场景中的可见地面。");
                     }
-                    else _runtime.TryGroundClick(MissionScreen, mouse);
+                    else if (_runtime.TryGroundClick(MissionScreen, mouse)) _vm.RefreshSelection();
                 }
                 // A gesture starts only over the scene, then retains capture
                 // until RMB is released so crossing a tool window cannot freeze
                 // the camera halfway through a turn. Route drawing stays active.
-                if (_cameraDragging)
+                if (_panning)
+                {
+                    gesture.PanX = RawInput.GetMouseMoveX();
+                    gesture.PanY = RawInput.GetMouseMoveY();
+                }
+                else if (_cameraDragging && alt && !film)
+                {
+                    if (_vm.HasSceneActor)
+                    {
+                        gesture.Orbit = true;
+                        look = new Vec2(RawInput.GetMouseMoveX(), RawInput.GetMouseMoveY());
+                    }
+                    else if (rightPressed) _vm.ShowError("先选中一个人物，再按 Alt + 右键环绕。");
+                }
+                else if (_cameraDragging)
                 {
                     look = new Vec2(RawInput.GetMouseMoveX(), RawInput.GetMouseMoveY());
                     var defaults = GameDirectorDefaults.Read();
-                    float speed = defaults.FreeCameraSpeed * (RawInput.IsKeyDown(InputKey.LeftShift) || RawInput.IsKeyDown(InputKey.RightShift) ? defaults.FastCameraMultiplier : 1);
+                    float speed = defaults.FreeCameraSpeed * _vm.NavigationSpeed * (RawInput.IsKeyDown(InputKey.LeftShift) || RawInput.IsKeyDown(InputKey.RightShift) ? defaults.FastCameraMultiplier : 1);
                     float x, y, z;
                     GameDirectorCameraPolicy.Movement(RawInput.IsKeyDown(InputKey.W), RawInput.IsKeyDown(InputKey.S),
                         RawInput.IsKeyDown(InputKey.A), RawInput.IsKeyDown(InputKey.D), RawInput.IsKeyDown(InputKey.E), RawInput.IsKeyDown(InputKey.Q),
@@ -163,11 +206,19 @@ namespace BannerlordAnimationRender
                     movement = new Vec3(x, y, z);
                 }
                 // Mission logic owns Tick. This callback supplies only camera/input.
-                _runtime.ApplyCamera(MissionScreen, dt, look, movement);
+                _runtime.ApplyCamera(MissionScreen, dt, look, movement, gesture);
                 UpdateRouteOverlay();
-                RefreshGizmoOverlay(mouse);
+                if (film) _vm.ClearGizmoOverlay();
+                else RefreshGizmoOverlay(mouse);
             }
             catch (Exception ex) { CancelGizmoCapture(true); _cameraDragging = false; _vm.ShowError("场景操作失败：" + ex.Message); }
+        }
+        private bool OtherLayerHasFocus()
+        {
+            var focused = ScreenManager.FocusedLayer;
+            return focused != null && focused.IsActive && !focused.IsFinalized &&
+                focused != _layer && focused != MissionScreen.SceneLayer &&
+                (focused.IsFocusLayer || focused.IsFocusedOnInput());
         }
         private bool IsMouseOverDirectorUi(Vec2 mouse)
         {
@@ -181,7 +232,10 @@ namespace BannerlordAnimationRender
         }
         private static GameDirectorUiHitState ReadUiHitState(Widget widget)
         {
-            return new GameDirectorUiHitState { Left = widget.Left, Top = widget.Top, Right = widget.Right, Bottom = widget.Bottom,
+            // Left/Top are parent-relative. The cursor and projected overlays
+            // are in physical screen pixels, even for nested/scrolling panels.
+            var origin = widget.GlobalPosition;
+            return new GameDirectorUiHitState { Left = origin.X, Top = origin.Y, Right = origin.X + widget.Size.X, Bottom = origin.Y + widget.Size.Y,
                 Visible = widget.IsVisible, Enabled = widget.IsEnabled, AcceptsEvents = !widget.DoNotAcceptEvents,
                 PassesEventsToChildren = !widget.DoNotPassEventsToChildren, ChildCount = widget.ChildCount };
         }
@@ -193,7 +247,7 @@ namespace BannerlordAnimationRender
             if (camera == null || sceneView == null || _layer.UIContext == null) { _vm.ClearRouteOverlay(); _vm.ClearCameraHelpers(); _vm.ClearSelectedActorOverlay(); return; }
             float width = TaleWorlds.Engine.Screen.RealScreenResolutionWidth, height = TaleWorlds.Engine.Screen.RealScreenResolutionHeight;
             _vm.RefreshCameraPreviewOverlay(_runtime.IsStudioCameraPreviewActive, _runtime.StudioPreviewWidth, _runtime.StudioPreviewHeight, width, height, _layer.UIContext.CustomInverseScale);
-            if (_runtime.IsStudioCameraPreviewActive) { _vm.ClearRouteOverlay(); _vm.ClearCameraHelpers(); _vm.ClearSelectedActorOverlay(); return; }
+            if (_runtime.IsStudioCameraPreviewActive || !_vm.HelpersVisible || _vm.FilmWorkspaceVisible) { _vm.ClearRouteOverlay(); _vm.ClearCameraHelpers(); _vm.ClearSelectedActorOverlay(); return; }
             Vec3 origin = camera.Frame.origin, forward = camera.Direction;
             var selectedMarker = _runtime.ReadSelectedActorMarker();
             if (selectedMarker == null) _vm.ClearSelectedActorOverlay();
@@ -216,6 +270,7 @@ namespace BannerlordAnimationRender
                 Vec2 screen = sceneView.WorldPointToScreenPoint(world);
                 return new[] { screen.x * width, screen.y * height, depth };
             }, width, height, _layer.UIContext.CustomInverseScale);
+            if (!_vm.CameraPage) { _vm.ClearCameraHelpers(); return; }
             // Camera helper points describe the real lens frame; unlike route
             // points they must not be raised above the ground for readability.
             _vm.RefreshCameraHelpers(_runtime.ReadCameraHelpers(), point =>
@@ -243,7 +298,7 @@ namespace BannerlordAnimationRender
             else if (_layer.IsFocusedOnInput()) _layer.UIContext.EventManager.ClearFocus();
             else if (_vm.EditorMenuVisible) _vm.ExecuteCloseEditorMenu();
             else if (_vm.DrawingRoute) _vm.ExecuteCancelRoute();
-            else if (_runtime != null && _runtime.HasPendingSceneTool) _runtime.CancelSceneTool();
+            else if (_runtime != null && _runtime.HasPendingSceneTool) { _runtime.CancelSceneTool(); _vm.RefreshSelection(); }
             else if (_runtime != null && _runtime.IsStudioCameraPreviewActive) _runtime.EndStudioCameraPreview();
             else Close();
             return true;
@@ -282,6 +337,7 @@ namespace BannerlordAnimationRender
         public override void OnMissionScreenFinalize()
         {
             _finalizing = true;
+            _entry.Unbind();
             Close();
             if (_vm != null) { _vm.OnFinalize(); _vm = null; }
             base.OnMissionScreenFinalize();

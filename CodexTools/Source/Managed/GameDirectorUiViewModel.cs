@@ -20,7 +20,7 @@ namespace BannerlordAnimationRender
         public GameDirectorUiChoiceVM(string name, Action select, string detail = "") { Name = name ?? ""; Detail = detail ?? ""; _select = select; }
         [DataSourceProperty] public string Name { get; private set; }
         [DataSourceProperty] public string Detail { get; private set; }
-        [DataSourceProperty] public bool IsSelected { get { return _isSelected; } internal set { _isSelected = value; OnPropertyChangedWithValue(value, "IsSelected"); } }
+        [DataSourceProperty] public bool IsSelected { get { return _isSelected; } internal set { if (_isSelected == value) return; _isSelected = value; OnPropertyChangedWithValue(value, "IsSelected"); } }
         public void ExecuteSelect() { _select(); }
     }
 
@@ -69,7 +69,7 @@ namespace BannerlordAnimationRender
         [DataSourceProperty] public bool PickerVisible { get { return _pickerVisible; } private set { if (_pickerVisible != value) MarkScenePointerHandled(); _pickerVisible = value; OnPropertyChangedWithValue(value, "PickerVisible"); OnPropertyChanged("WorkspaceVisible"); OnPropertyChanged("WorkspaceEnabled"); OnPropertyChanged("WorkspaceModalVisible"); } }
         [DataSourceProperty] public string FilterText { get { return _filter; } set { _filter = (value ?? "").Substring(0, Math.Min(256, (value ?? "").Length)); _offset = 0; OnPropertyChangedWithValue(_filter, "FilterText"); if (PickerVisible) LoadPage(); } }
         [DataSourceProperty] public string PlanName { get { return _planName; } set { _planName = (value ?? "").Substring(0, Math.Min(64, (value ?? "").Length)); OnPropertyChangedWithValue(_planName, "PlanName"); } }
-        [DataSourceProperty] public string StepSettings { get { return _selectedStep < 0 || _selectedStep >= Steps.Count ? "选中片段后调整时长、终点或动作" : "片段 " + (_selectedStep + 1) + " · " + Steps[_selectedStep].Name; } }
+        [DataSourceProperty] public string StepSettings { get { return _selectedStep < 0 || _selectedStep >= Steps.Count ? "选择要调整的片段" : "正在调整第 " + (_selectedStep + 1) + " 个片段"; } }
         [DataSourceProperty] public string SceneHint
         {
             get
@@ -82,9 +82,9 @@ namespace BannerlordAnimationRender
                     case GameDirectorSceneTool.PlaceActor: return "放置人物 · 左键点击地面 · Esc 取消";
                     case GameDirectorSceneTool.DeployAttacker: return "布置进攻方 · 左键点击可行走地面 · Esc 取消";
                     case GameDirectorSceneTool.DeployDefender: return "布置防守方 · 左键点击可行走地面 · Esc 取消";
-                    case GameDirectorSceneTool.MoveActor: return "移动人物 · 拖动坐标轴 · E 切换旋转 · Esc 返回选择";
-                    case GameDirectorSceneTool.RotateActor: return "旋转人物 · 拖动圆环 · W 切换移动 · Esc 返回选择";
-                    default: return "左键选人 · 按住右键转向，WASD 移动，Q 降 E 升，Shift 加速";
+                    case GameDirectorSceneTool.MoveActor: return "移动人物 · 拖动坐标轴 · R 切换旋转 · Esc 返回选择";
+                    case GameDirectorSceneTool.RotateActor: return "旋转人物 · 拖动圆环 · T 切换移动 · Esc 返回选择";
+                    default: return "左键选人    右键转向    右键 + WASD 移动";
                 }
             }
         }
@@ -95,10 +95,20 @@ namespace BannerlordAnimationRender
         private void NotifySceneTool()
         {
             OnPropertyChanged("SceneHint");
+            OnPropertyChanged("HasActorTools");
+            NotifyContextActions();
+            if (_state != null) NotifyWorkflow();
             OnPropertyChanged("SelectToolActive"); OnPropertyChanged("MoveToolActive"); OnPropertyChanged("RotateToolActive");
         }
         [DataSourceProperty] public bool DrawingRoute { get { return _drawingRoute; } }
         public void Tick(float dt) { _poll += Math.Max(0, dt); if (_poll >= .4f) { _poll = 0; Poll(); } }
+        internal void RefreshSelection()
+        {
+            // The runtime publishes world picks immediately. Do not let a quick
+            // follow-up T/R/F command target the previously inspected actor.
+            _poll = 0;
+            Poll();
+        }
         private void Poll()
         {
             try {
@@ -117,11 +127,20 @@ namespace BannerlordAnimationRender
                 if (_lastRuntimeStatus != _state.Status) { _lastRuntimeStatus = _state.Status; if (!string.IsNullOrEmpty(_state.Status)) Status = _state.Status; }
                 if (PickerVisible && _pickerWaiting) LoadPage();
                 PollStudio();
+                RefreshActorEditing();
+                RefreshWorkspaceContext();
             } catch (Exception ex) { Status = "场景状态读取失败：" + ex.Message; }
         }
-        private void Send(GameDirectorCommand command) { try { Status = _session.Enqueue(command); } catch (Exception ex) { Status = "操作失败：" + ex.Message; } }
+        private void Send(GameDirectorCommand command) { try { Status = _session.Enqueue(command); _poll = .4f; } catch (Exception ex) { Status = "操作失败：" + ex.Message; } }
         private string Id(string kind) { string value; return _ids.TryGetValue(kind, out value) ? value : ""; }
-        private void SelectActor(int id) { if (_actorId != id) { _ids["action"] = "__pose__"; _names["action"] = "保持当前姿态"; } _actorId = id; RefreshControls(); }
+        private void SelectActor(int id)
+        {
+            if (_actorId != id) { _ids["action"] = "__pose__"; _names["action"] = "保持当前姿态"; }
+            _actorId = id;
+            RefreshControls();
+            RefreshActorEditing();
+            RefreshWorkspaceContext();
+        }
         private string Name(string kind, string fallback) { string value; return _names.TryGetValue(kind, out value) ? value : fallback; }
         private void RefreshControls()
         {
@@ -133,6 +152,7 @@ namespace BannerlordAnimationRender
             AddControl("action", "动作", "请选择"); AddControl("path", "原版路线", "点画地面路线");
             AddControl("route_mode", "路线移动", "导航避障"); AddControl("camera", "镜头", "自由镜头"); AddControl("sound", "音频事件", "请选择");
             AddStudioResourceControls(); RefreshCharacterComposer();
+            RefreshWorkspaceContext();
         }
         private void AddControl(string kind, string label, string fallback) { var control = new GameDirectorUiChoiceVM(label + "：" + Name(kind, fallback) + " ▼", () => OpenPicker(kind, "选择" + label)); Controls.Add(control); AddWorkspaceControl(kind, control); }
         private void OpenPicker(string kind, string title) { _pickerKind = kind; PickerTitle = title; _filter = ""; OnPropertyChangedWithValue(_filter, "FilterText"); _offset = 0; PickerVisible = true; LoadPage(); }
@@ -182,12 +202,25 @@ namespace BannerlordAnimationRender
             Send(new GameDirectorCommand { Op = "spawn_actor", CharacterId = Id("character"), EquipmentIds = new[] {Id("head"),Id("body"),Id("leg"),Id("gloves"),Id("cape"),Id("weapon0"),Id("weapon1"),Id("weapon2"),Id("weapon3")} });
         }
         public void ExecuteRemoveActor() { Send(new GameDirectorCommand { Op = "remove_actor", ActorId = _actorId }); }
-        public void ExecutePlayAction() { if (Id("action") == "__pose__" || string.IsNullOrEmpty(Id("action"))) { Status = "请从动作列表选择动作。"; return; } Send(new GameDirectorCommand { Op = "play_action", ActorId = _actorId, ActionId = Id("action"), Speed = _speed, Loop = true }); }
+        public void ExecutePlayAction() { if (Id("action") == "__pose__" || string.IsNullOrEmpty(Id("action"))) { Status = "请从动作列表选择动作。"; return; } Send(new GameDirectorCommand { Op = "play_action", ActorId = _actorId, ActionId = Id("action"), Speed = 1, Loop = true }); }
         public void ExecuteStopAction() { Send(new GameDirectorCommand { Op = "stop_action", ActorId = _actorId }); }
         public void ExecuteAddWalkingStep() { AddStep(100); }
         public void ExecuteAddStationaryStep() { AddStep(-1); }
-        private void AddStep(float end) { if (Steps.Count >= 64) { Status = "最多 64 个时序片段。"; return; } int index = Steps.Count; var value = new DirectorRouteStep { EndPercent = end, Duration = 3, Animation = Id("action") == "__pose__" ? "" : Id("action"), Loop = true }; Steps.Add(new GameDirectorUiStepVM(value, () => { _selectedStep = Steps.IndexOf(Steps.First(s => ReferenceEquals(s.Value, value))); RefreshStepNames(); })); _selectedStep = index; RefreshStepNames(); }
-        private void RefreshStepNames() { for (int i = 0; i < Steps.Count; i++) { var step = Steps[i].Value; Steps[i].Name = (i == _selectedStep ? "▶ " : "") + (i + 1) + ". " + (step.EndPercent < 0 ? "原地动作" : "路线至 " + step.EndPercent.ToString("0.#", CultureInfo.InvariantCulture) + "%") + " · " + step.Duration.ToString("0.#", CultureInfo.InvariantCulture) + " 秒"; } OnPropertyChanged("StepSettings"); }
+        private void AddStep(float end) { if (Steps.Count >= 64) { Status = "最多 64 个时序片段。"; return; } int index = Steps.Count; var value = new DirectorRouteStep { EndPercent = end, Duration = GameDirectorDefaults.Read().DefaultRouteStepSeconds, Animation = Id("action") == "__pose__" ? "" : Id("action"), Loop = true }; Steps.Add(new GameDirectorUiStepVM(value, () => { _selectedStep = Steps.IndexOf(Steps.First(s => ReferenceEquals(s.Value, value))); RefreshStepNames(); })); _selectedStep = index; RefreshStepNames(); }
+        private void RefreshStepNames()
+        {
+            for (int i = 0; i < Steps.Count; i++)
+            {
+                var step = Steps[i].Value;
+                Steps[i].Name = (i == _selectedStep ? "已选 " : "") + (i + 1) + ". " +
+                    (step.EndPercent < 0 ? "原地动作" : "走到 " + step.EndPercent.ToString("0.#", CultureInfo.InvariantCulture) + "%") +
+                    " · " + step.Duration.ToString("0.#", CultureInfo.InvariantCulture) + " 秒";
+            }
+            OnPropertyChanged("StepSettings");
+            OnPropertyChanged("HasRouteSteps");
+            OnPropertyChanged("CanPlayRoute");
+            if (_state != null) NotifyWorkflow();
+        }
         private DirectorRouteStep SelectedStep() { return _selectedStep >= 0 && _selectedStep < Steps.Count ? Steps[_selectedStep].Value : null; }
         public void ExecuteDurationLess() { var step = SelectedStep(); if (step != null) { step.Duration = Math.Max(.1f, step.Duration - .5f); RefreshStepNames(); } }
         public void ExecuteDurationMore() { var step = SelectedStep(); if (step != null) { step.Duration = Math.Min(120, step.Duration + .5f); RefreshStepNames(); } }
@@ -201,7 +234,7 @@ namespace BannerlordAnimationRender
         private void MoveStep(int offset) { int target = _selectedStep + offset; if (SelectedStep() == null || target < 0 || target >= Steps.Count) return; var step = Steps[_selectedStep]; Steps.RemoveAt(_selectedStep); Steps.Insert(target, step); _selectedStep = target; RefreshStepNames(); }
         private float[][] CopyPoints() { return _points.Count == 0 ? null : _points.Select(p => (float[])p.Clone()).ToArray(); }
         private DirectorRouteStep[] CopySteps() { return Steps.Count == 0 ? null : Steps.Select(s => s.Value.Clone()).ToArray(); }
-        public void ExecutePlayRoute() { if (Steps.Count == 0) { Status = "请先添加路线行走或原地动作片段。"; return; } if (_drawingRoute) { FinishDrawing(); if (_drawingRoute) return; } Send(new GameDirectorCommand { Op = "start_route", ActorId = _actorId, PathName = Id("path"), Points = CopyPoints(), Steps = CopySteps(), RouteMode = Id("route_mode"), Duration = Steps.Sum(s => s.Value.Duration) }); }
+        public void ExecutePlayRoute() { if (Steps.Count == 0) { Status = "请先添加路线行走或原地动作片段。"; return; } if (_drawingRoute) { FinishDrawing(); if (_drawingRoute) return; } Send(new GameDirectorCommand { Op = "start_route", ActorId = _actorId, PathName = Id("path"), Points = CopyPoints(), Steps = CopySteps(), RouteMode = Id("route_mode"), Speed = _speed, Duration = Steps.Sum(s => s.Value.Duration) }); }
         public void ExecuteStopRoute() { Send(new GameDirectorCommand { Op = "stop_route", ActorId = _actorId }); }
         public void ExecuteApplyCamera() { Send(new GameDirectorCommand { Op = "set_camera", ActorId = _actorId, CameraMode = Id("camera"), PathName = Id("path"), Points = CopyPoints(), Duration = Math.Max(1, Steps.Sum(s => s.Value.Duration)) }); }
         public void ExecutePlaySound() { Send(new GameDirectorCommand { Op = "play_sound", SoundId = Id("sound") }); }

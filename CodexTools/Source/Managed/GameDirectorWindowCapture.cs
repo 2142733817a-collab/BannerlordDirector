@@ -26,7 +26,7 @@ namespace BannerlordAnimationRender
         private Process _process;
         private byte[] _latest;
         private double _latestTime;
-        private long _lastProgress, _stopAt;
+        private long _lastProgress, _stopAt, _committedAudioBytes;
         private int _width, _height, _frameBytes, _received, _skipped, _heartbeats;
         private volatile bool _ready, _complete, _stopRequested, _disposed;
         private string _error;
@@ -42,7 +42,21 @@ namespace BannerlordAnimationRender
         public string Error { get { lock (_gate) return _error ?? ""; } }
         public string Diagnostics { get { lock (_gate) return _diagnostics.ToString(); } }
 
-        public GameDirectorWindowCapture(string helperExecutable, IntPtr window, int processId, int fps)
+        // Only the successful, closed PCM file is eligible for mux or cleanup.
+        public long CommittedAudioBytes { get { return _complete ? Interlocked.Read(ref _committedAudioBytes) : 0; } }
+        internal static long ReadAudioCommit(string line)
+        {
+            if (line == null || !line.StartsWith("BARA complete frames=", StringComparison.Ordinal)) return 0;
+            var fields = line.Split(' ');
+            long frames, bytes;
+            if (fields.Length < 4 || !fields[3].StartsWith("bytes=", StringComparison.Ordinal) ||
+                !long.TryParse(fields[2].Substring(7), NumberStyles.None, CultureInfo.InvariantCulture, out frames) ||
+                !long.TryParse(fields[3].Substring(6), NumberStyles.None, CultureInfo.InvariantCulture, out bytes) ||
+                frames < 1 || frames > 86460L * 48000 || bytes != frames * 4) return 0;
+            return bytes;
+        }
+
+        public GameDirectorWindowCapture(string helperExecutable, IntPtr window, int processId, int fps, string audioPcm = null)
         {
             if (string.IsNullOrWhiteSpace(helperExecutable) || !File.Exists(helperExecutable)) throw new FileNotFoundException("缺少游戏窗口采集程序。", helperExecutable);
             if (window == IntPtr.Zero) throw new ArgumentException("尚未找到游戏窗口。", "window");
@@ -54,6 +68,14 @@ namespace BannerlordAnimationRender
             string executable = Path.GetFullPath(helperExecutable);
             string arguments = "--hwnd " + unchecked((ulong)window.ToInt64()).ToString(CultureInfo.InvariantCulture) +
                 " --pid " + processId.ToString(CultureInfo.InvariantCulture) + " --fps " + fps.ToString(CultureInfo.InvariantCulture);
+            if (audioPcm != null)
+            {
+                if (!Path.IsPathRooted(audioPcm) || audioPcm.Length > 245 || audioPcm.StartsWith(@"\\", StringComparison.Ordinal) ||
+                    audioPcm.IndexOfAny(new[] { '"', '\r', '\n', '\0' }) >= 0 || audioPcm.IndexOf(':', 2) >= 0 ||
+                    !audioPcm.EndsWith(".pcm", StringComparison.OrdinalIgnoreCase) || File.Exists(audioPcm))
+                    throw new ArgumentException("音频缓存路径无效或已存在。");
+                arguments += " --audio-pcm \"" + Path.GetFullPath(audioPcm) + "\"";
+            }
             _lastProgress = Stopwatch.GetTimestamp();
             _watchdog = new Timer(CheckProgress, null, 250, 250);
             _worker = Task.Run(() => Receive(executable, arguments));
@@ -95,6 +117,49 @@ namespace BannerlordAnimationRender
 
         public bool WaitForCompletion(int milliseconds) { return _worker.Wait(milliseconds); }
 
+        // Native stderr is kept in CaptureDiagnostics even when capture fails
+        // before its binary header. Show the actual failure in the short UI row.
+        internal static string CaptureFailure(string fallback, string diagnostics)
+        {
+            if (string.IsNullOrWhiteSpace(diagnostics)) return fallback;
+            const string prefix = "BARC error: ";
+            int index = diagnostics.LastIndexOf(prefix, StringComparison.Ordinal);
+            if (index < 0)
+                return diagnostics.StartsWith("BARC ", StringComparison.Ordinal) ? fallback : fallback + " " + diagnostics.Trim();
+            string reason = diagnostics.Substring(index + prefix.Length).Split('\r', '\n')[0].Trim();
+            switch (reason)
+            {
+                case "target PID is not a Bannerlord game process":
+                    return "未识别到骑砍 2 游戏进程，请从游戏内的导演模式录制。";
+                case "launcher game engine is not loaded":
+                    return "启动器尚未载入游戏引擎，请进入场景后再录制。";
+                case "cannot verify launcher engine modules":
+                case "cannot inspect requested game process":
+                case "cannot read target process image":
+                    return "无法确认游戏进程，请重新启动游戏后再录制。";
+                case "target HWND no longer belongs to requested game PID":
+                case "target game process exited":
+                    return "游戏窗口已失效，请回到游戏后重新录制。";
+                case "target game window is hidden":
+                case "target game window is minimized":
+                case "target game window is cloaked":
+                    return "请将游戏窗口恢复到前台后重新录制。";
+                case "HDR/advanced-color output is not supported by BGRA8 capture; use SDR before recording":
+                    return "当前录制仅支持 SDR，请关闭 HDR 后重试。";
+                case "WGC size does not match measured window bounds; refusing an uncertain crop":
+                case "client area outside capture bounds":
+                case "game client resized or DPI changed; restart recording":
+                case "captured window resized; restart recording":
+                    return "游戏窗口尺寸不匹配，请切换到无边框窗口并保持分辨率不变。";
+                case "Windows Graphics Capture is unavailable":
+                    return "系统未提供 Windows 窗口采集功能。";
+                case "WGC produced no initial pixel frame within fifteen seconds":
+                    return "15 秒内未收到首帧，请保持游戏窗口可见后重试。";
+                default:
+                    return reason.Length == 0 ? fallback : "窗口采集失败。" + reason;
+            }
+        }
+
         private void Receive(string executable, string arguments)
         {
             Process process = null;
@@ -108,6 +173,8 @@ namespace BannerlordAnimationRender
                 } };
                 process.ErrorDataReceived += (sender, e) => {
                     if (e.Data == null) return;
+                    long bytes = ReadAudioCommit(e.Data);
+                    if (bytes > 0) Interlocked.Exchange(ref _committedAudioBytes, bytes);
                     lock (_gate) if (_diagnostics.Length < 16384) _diagnostics.AppendLine(e.Data.Substring(0, Math.Min(e.Data.Length, 16384 - _diagnostics.Length)));
                 };
                 lock (_processGate)
@@ -163,8 +230,8 @@ namespace BannerlordAnimationRender
                 }
                 if (!process.WaitForExit(5000)) throw new IOException("采集程序关闭输出后未退出。");
                 process.WaitForExit(); // Drain asynchronous diagnostic output.
-                if (process.ExitCode != 0) throw new IOException("游戏窗口采集失败（" + process.ExitCode + "）：" + Diagnostics);
-                if (!_stopRequested) throw new IOException("采集程序意外结束：" + Diagnostics);
+                if (process.ExitCode != 0) throw new IOException("游戏窗口采集失败（" + process.ExitCode + "）。");
+                if (!_stopRequested) throw new IOException("采集程序意外结束。");
             }
             catch (Exception error)
             {
@@ -183,11 +250,7 @@ namespace BannerlordAnimationRender
                     }
                 }
                 catch (InvalidOperationException) { }
-                if (!cleanPreheaderStop)
-                {
-                    string details = Diagnostics;
-                    SetError(error.Message + (string.IsNullOrWhiteSpace(details) ? "" : " " + details));
-                }
+                if (!cleanPreheaderStop) SetError(CaptureFailure(error.Message, Diagnostics));
                 KillOwnedProcess();
             }
             finally

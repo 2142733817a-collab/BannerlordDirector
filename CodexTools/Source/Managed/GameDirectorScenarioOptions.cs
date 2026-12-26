@@ -53,13 +53,14 @@ namespace BannerlordAnimationRender
         [DataMember] public string Kind { get; set; } = "scene";
         [DataMember] public float TimeOfDay { get; set; } = 12;
         [DataMember] public int Season { get; set; } = 1;
+        [DataMember(EmitDefaultValue = false)] internal GameDirectorFilmPreset Film { get; set; }
         [DataMember] public bool IsSiege { get; set; }
         [DataMember] public int WallLevel { get; set; }
         [DataMember] public bool AmbientNpcs { get; set; } = true;
         [DataMember] public int AmbientNpcCount { get; set; } = 24;
         [DataMember] public GameDirectorBattleSide Attacker { get; set; } = new GameDirectorBattleSide { Strategy = "attack" };
         [DataMember] public GameDirectorBattleSide Defender { get; set; } = new GameDirectorBattleSide();
-        public bool IsBattle { get { return Kind == "battle" || IsSiege; } }
+        public bool IsBattle { get { return Kind == "battle" || IsSiege || Film != null; } }
         public GameDirectorScenarioOptions Copy()
         {
             GameDirectorScenarioPolicy.ValidateIdentifier(SceneName);
@@ -68,9 +69,12 @@ namespace BannerlordAnimationRender
             if (Season < 0 || Season > 3) throw new ArgumentException("季节无效。");
             if (WallLevel < 0 || WallLevel > 3) throw new ArgumentException("城墙等级需要为 1–3，0 表示场景默认。");
             if ((IsSiege || WallLevel > 0) && Kind != "town" && Kind != "castle") throw new ArgumentException("攻城与城墙等级仅适用于已声明等级的城镇或城堡中心场景。");
+            if (Film != null && (SceneName != Film.Scene || WallLevel != Film.WallLevel ||
+                (Kind == "castle" ? !IsSiege || WallLevel == 0 : IsSiege || WallLevel != 0 || Kind != "village" && Kind != "battle")))
+                throw new ArgumentException("预设与当前场景不匹配。");
             if (AmbientNpcCount < 0 || AmbientNpcCount > 64) throw new ArgumentException("环境 NPC 数量需要为 0–64。");
             return new GameDirectorScenarioOptions { SceneName = SceneName, Kind = Kind, TimeOfDay = TimeOfDay, Season = Season,
-                IsSiege = IsSiege, WallLevel = WallLevel, AmbientNpcs = AmbientNpcs, AmbientNpcCount = AmbientNpcCount,
+                IsSiege = IsSiege, WallLevel = WallLevel, Film = Film, AmbientNpcs = AmbientNpcs, AmbientNpcCount = AmbientNpcCount,
                 Attacker = (Attacker ?? new GameDirectorBattleSide { Strategy = "attack" }).Copy(), Defender = (Defender ?? new GameDirectorBattleSide()).Copy() };
         }
     }

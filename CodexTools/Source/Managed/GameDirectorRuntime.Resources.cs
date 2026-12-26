@@ -132,25 +132,69 @@ namespace BannerlordAnimationRender
             if (cache.Index < 0 || cache.Index >= MBAnimation.GetNumActionCodes() || !MBActionSet.CheckActionAnimationClipExists(actor.Agent.ActionSet, in cache)) throw new InvalidOperationException("人物当前动作集已变化。 ");
             return cache;
         }
-        private void PlayAction(Actor actor, string id, float speed, bool loop)
+        private static void CaptureBorrowedControl(Actor actor)
+        {
+            if (actor.Owned) return;
+            actor.OriginalController = actor.Agent.Controller;
+            actor.OriginalSpeedLimit = actor.Agent.GetMaximumSpeedLimit();
+        }
+        private void RestoreBorrowedControl(Actor actor, AgentControllerType controller)
+        {
+            if (actor.Owned || !GameDirectorNpcControl.CanDirect(_mission, actor.Agent)) return;
+            actor.Agent.Controller = controller;
+            // Setting the controller itself resets the native speed limit.
+            actor.Agent.SetMaximumSpeedLimit(actor.OriginalSpeedLimit, false);
+        }
+        private void PlayAction(Actor actor, string id, float speed, bool loop, bool fromRoute = false)
         {
             if (!actor.Owned && ReferenceEquals(actor.Agent, _mission.MainAgent)) throw new InvalidOperationException("玩家本人可被镜头跟随；动作编排请选择 NPC 或新建人物。");
             ActionIndexCache action = RequireAction(actor, id);
-            bool acquired = !actor.Owned && actor.Route == null && string.IsNullOrEmpty(actor.ActionId);
-            if (acquired) { actor.OriginalController = actor.Agent.Controller; actor.Agent.DisableScriptedMovement(); actor.Agent.Controller = AgentControllerType.None; }
-            try { if (!actor.Agent.SetActionChannel(0, in action, true, 0, 0, speed)) throw new InvalidOperationException("引擎拒绝播放该动作。 "); }
-            catch { if (acquired) actor.Agent.Controller = actor.OriginalController; throw; }
-            actor.ActionId = id; actor.ActionSpeed = speed; actor.LoopAction = loop; actor.ActionElapsed = 0;
-            actor.ActionDuration = MBActionSet.GetActionAnimationDuration(actor.Agent.ActionSet, in action); _status = "已播放兼容动作。";
+            float duration = MBActionSet.GetActionAnimationDuration(actor.Agent.ActionSet, in action);
+            bool acquired = actor.Route == null && string.IsNullOrEmpty(actor.ActionId);
+            if (acquired) CaptureBorrowedControl(actor);
             ScenarioLogic.SetAgentDirected(actor.Agent, true);
+            try
+            {
+                if (acquired && !actor.Owned)
+                {
+                    actor.Agent.DisableScriptedMovement();
+                    actor.Agent.Controller = AgentControllerType.None;
+                }
+                if (!actor.Agent.SetActionChannel(0, in action, true, 0, 0, speed)) throw new InvalidOperationException("引擎拒绝播放该动作。");
+            }
+            catch
+            {
+                if (acquired)
+                {
+                    try { RestoreBorrowedControl(actor, actor.OriginalController); }
+                    finally { ScenarioLogic.SetAgentDirected(actor.Agent, false); }
+                }
+                throw;
+            }
+            actor.ActionId = id; actor.ActionSpeed = speed; actor.LoopAction = loop; actor.ActionElapsed = 0;
+            if (actor.Route != null) actor.Route.OwnsAction = fromRoute;
+            actor.ActionDuration = duration; _status = "已播放兼容动作。";
         }
         private void StopAction(Actor actor)
         {
             if (string.IsNullOrEmpty(actor.ActionId)) return;
             actor.ActionId = null; actor.LoopAction = false;
-            if (actor.Route == null) { if (!actor.Owned) actor.Agent.Controller = actor.OriginalController; ScenarioLogic.SetAgentDirected(actor.Agent, false); }
-            ActionIndexCache none = ActionIndexCache.act_none;
-            if (none.Index >= 0 && none.Index < MBAnimation.GetNumActionCodes()) actor.Agent.SetActionChannel(0, in none, true);
+            if (actor.Route != null) actor.Route.OwnsAction = false;
+            try
+            {
+                // act_none is the engine's explicit stop sentinel (-1), not a
+                // catalog clip. A normal action-index check would reject it.
+                if (GameDirectorNpcControl.CanDirect(_mission, actor.Agent))
+                    actor.Agent.SetActionChannel(0, in ActionIndexCache.act_none, true);
+            }
+            finally
+            {
+                if (actor.Route == null)
+                {
+                    try { RestoreBorrowedControl(actor, actor.OriginalController); }
+                    finally { ScenarioLogic.SetAgentDirected(actor.Agent, false); }
+                }
+            }
             _status = "已停止人物动作。";
         }
     }

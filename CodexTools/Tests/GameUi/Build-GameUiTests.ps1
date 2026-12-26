@@ -16,7 +16,7 @@ if (!$layoutMatch.Success) { throw 'Game UI layout matrix count was not reported
 $reportDirectory = Join-Path $toolsRoot 'Reports\GameUi'
 $null = New-Item -ItemType Directory -Path $reportDirectory -Force
 $hashes = [ordered]@{}
-foreach ($relative in @('Source\Managed\GameDirectorUiViewModel.cs','Source\Managed\GameDirectorUiStudio.cs','Source\Managed\GameDirectorUiWorkspace.cs','Source\Managed\GameDirectorUiCharacter.cs','Source\Managed\GameDirectorCharacterEditor.cs','Source\Managed\GameDirectorDisplayNames.cs','Source\Managed\GameDirectorProjectStorage.cs','Source\Managed\GameDirectorRecordingPaths.cs','Source\Managed\GameDirectorUiInputPolicy.cs','Source\Managed\GameDirectorCameraPolicy.cs','Source\Managed\GameDirectorScreen.cs','Source\Managed\GameDirectorMissionView.cs','Source\GUI\Prefabs\BARGameDirector.xml','Source\GUI\Prefabs\BARScenePicker.xml')) {
+foreach ($relative in @('Source\Managed\GameDirectorFilmPreset.cs','Source\Presets\SeaRaid.json','Source\Managed\GameDirectorSettings.cs','Source\Managed\GameDirectorUiPreferences.cs','Source\Managed\GameDirectorUiViewModel.cs','Source\Managed\GameDirectorUiStudio.cs','Source\Managed\GameDirectorUiWorkspace.cs','Source\Managed\GameDirectorUiWorkflow.cs','Source\Managed\GameDirectorUiFilm.cs','Source\Managed\GameDirectorUiCharacter.cs','Source\Managed\GameDirectorCharacterEditor.cs','Source\Managed\GameDirectorDisplayNames.cs','Source\Managed\GameDirectorProjectStorage.cs','Source\Managed\GameDirectorRecordingPaths.cs','Source\Managed\GameDirectorUiInputPolicy.cs','Source\Managed\GameDirectorCameraPolicy.cs','Source\Managed\GameDirectorScreen.cs','Source\Managed\GameDirectorMissionView.cs','Source\GUI\Prefabs\BARGameDirector.xml','Source\GUI\Prefabs\BARScenePicker.xml')) {
     $hashes[$relative] = (Get-FileHash -LiteralPath (Join-Path $toolsRoot $relative) -Algorithm SHA256).Hash
 }
 $report = [ordered]@{
@@ -27,7 +27,7 @@ $report = [ordered]@{
     native_brush_and_sprite_resources = $true
     ui_api_compile = $true
     layout_geometry_matrix_cases = [int]$layoutMatch.Groups[1].Value
-    layout_geometry_windows = @('960x540','1024x576','1280x720','1366x768','1920x1080','3440x1440')
+    layout_geometry_windows = @('960x540','1024x576','1024x768','1280x720','1280x1024','1366x768','1920x1080','2560x1440','3440x1440','3840x2160')
     layout_geometry_scales = @(0.75,1.0,1.25,1.5)
     layout_geometry_limit = 'Pure XML geometry contracts based on installed Widget/StackLayout sizing rules; not native font measurement or a rendered UI.'
     runtime_peers = 'Compile-only stubs; full production build separately verifies real runtime contracts.'

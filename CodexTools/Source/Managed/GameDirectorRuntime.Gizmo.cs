@@ -8,19 +8,23 @@ namespace BannerlordAnimationRender
     {
         private readonly GameDirectorGizmoTransaction _gizmoDrag = new GameDirectorGizmoTransaction();
         public bool IsGizmoDragging { get { return _gizmoDrag.Active; } }
-        public GameDirectorGizmoTarget ReadGizmoTarget()
+        public GameDirectorGizmoTarget ReadGizmoTarget(bool constrained = false)
         {
             AssertThread();
-            if(!IsLive || _suspended || _transformActorId<=0 || IsStudioCameraPreviewActive || EditingPlaybackBlocked)return null;
+            int id = _transformActorId > 0 ? _transformActorId : (constrained || IsGizmoDragging ? _selectedActorId : 0);
+            if(!IsLive || _suspended || id<=0 || AwaitingGroundPlacement || IsStudioCameraPreviewActive || EditingPlaybackBlocked)return null;
             Actor actor;
-            if(!_actors.TryGetValue(_transformActorId,out actor) || !actor.Owned || !actor.Agent.IsActive())return null;
+            if(!_actors.TryGetValue(id,out actor) || !actor.Owned || !actor.Agent.IsActive())return null;
             try { RequireEditableActor(actor.Id); } catch { return null; }
             var pose=CaptureTransform(actor);
-            return new GameDirectorGizmoTarget { ActorId=actor.Id,Position=new[]{pose.X,pose.Y,pose.Z},Yaw=pose.Yaw,Rotate=_rotateActorTool };
+            return new GameDirectorGizmoTarget { ActorId=actor.Id,Position=new[]{pose.X,pose.Y,pose.Z},Yaw=pose.Yaw,Rotate=_transformActorId > 0 && _rotateActorTool };
         }
         public void BeginGizmoDrag(int actorId)
         {
-            AssertThread(); if(!IsLive || _suspended || actorId!=_transformActorId)throw new InvalidOperationException("请先选择演员移动或旋转工具。");
+            AssertThread();
+            int target = _transformActorId > 0 ? _transformActorId : _selectedActorId;
+            if (!IsLive || _suspended || actorId != target || AwaitingGroundPlacement || IsStudioCameraPreviewActive)
+                throw new InvalidOperationException("请先选择可编辑演员。");
             var actor=RequireEditableActor(actorId); CancelGizmoDrag();
             _gizmoDrag.Begin(CaptureTransform(actor)); _status="拖拽变换：松开左键确认，Esc 取消本次拖拽。";
             Publish();
